@@ -394,9 +394,9 @@ button.person:active{background:var(--fill-4)}
 .cmt.pending{opacity:.55}
 .sel,.sel *{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;cursor:text}
 .sel a,.sel a *{cursor:pointer}
-.lchip{display:inline-flex;align-items:center;gap:5px;max-width:100%;vertical-align:baseline;margin:0 1px;padding:1px 9px 1px 3px;border-radius:999px;background:var(--fill-4);box-shadow:inset 0 0 0 .5px var(--sep);color:var(--accent);font-size:.86em;font-weight:600;letter-spacing:-.1px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .2s}
+.lchip{display:inline;margin:0 1px;padding:2px 9px 3px 4px;-webkit-box-decoration-break:clone;box-decoration-break:clone;border-radius:999px;background:var(--fill-4);box-shadow:inset 0 0 0 .5px var(--sep);color:var(--accent);font-size:.86em;font-weight:600;letter-spacing:-.1px;white-space:nowrap;transition:background .2s}
 .lchip:hover{background:var(--accent-soft)}
-.lchip .lk-ic{width:16px;height:16px;border-radius:5px;display:grid;place-items:center;flex:none;overflow:hidden}
+.lchip .lk-ic{width:16px;height:16px;border-radius:5px;display:inline-grid;place-items:center;vertical-align:-3px;margin-right:5px;overflow:hidden}
 .lchip .lk-ic img{width:16px;height:16px;display:block}
 .lchip .lk-ic svg{display:none;width:11px;height:11px;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .lchip .lk-ic.fb svg{display:block}
