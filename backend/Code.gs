@@ -31,7 +31,7 @@ function doPost(e) {
   var req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'Bad request.' }); }
   var lock = LockService.getScriptLock();
-  var readOnly = req.action === 'sync' || req.action === 'teams' || req.action === 'pushSummary' || req.action === 'vapidKey';
+  var readOnly = req.action === 'sync' || req.action === 'teams' || req.action === 'pushSummary' || req.action === 'vapidKey' || req.action === 'linkTitles';
   if (!readOnly) lock.waitLock(25000);
   try { SheetDB.reset(); return json_(coreHandle(SheetDB, req)); }
   finally { if (!readOnly) lock.releaseLock(); }
@@ -1101,6 +1101,24 @@ var ACTIONS = {
     return publicUser(DB.get('users', u.id));
   },
 
+  /* Names for Google Drive links that appear in comments, notes, descriptions or handovers this person can see. */
+  linkTitles: function (DB, r) {
+    var u = auth(DB, r.token), ids = (r.ids || []).slice(0, 30).map(String), out = {};
+    if (typeof DriveApp === 'undefined' || !ids.length) return out;
+    var hay = DB.all('comments').filter(function (c) { var t = DB.get('tasks', c.taskId); return t && canSeeTask(DB, u, t); }).map(function (c) { return c.text; })
+      .concat(DB.all('tasks').filter(function (t) { return t.notes && canSeeTask(DB, u, t); }).map(function (t) { return t.notes; }))
+      .concat(DB.all('projects').filter(function (p) { return p.description && canSeeProject(u, p); }).map(function (p) { return p.description; }))
+      .concat(DB.all('handovers').map(function (h) { return h.notes || ''; })).join('\n');
+    var cache = null; try { cache = CacheService.getScriptCache(); } catch (e) { }
+    ids.forEach(function (id) {
+      if (!/^[A-Za-z0-9_-]{10,}$/.test(id) || hay.indexOf(id) < 0) return;
+      var hit = cache && cache.get('lt_' + id); if (hit) { out[id] = hit; return; }
+      var name = '';
+      try { name = DriveApp.getFolderById(id).getName(); } catch (e) { try { name = DriveApp.getFileById(id).getName(); } catch (e2) { } }
+      if (name) { out[id] = name; if (cache) cache.put('lt_' + id, name, 21600); }
+    });
+    return out;
+  },
   photos: function (DB, r) {
     var u = auth(DB, r.token), ids = r.ids || [], out = {};
     DB.all('users').forEach(function (x) {
@@ -1194,3 +1212,6 @@ function seedAdmin(DB, cfg) {
   DB.insert('users', u);
   return u;
 }
+
+/* Run once after pasting this version: lets Orbit read the names of Google Drive links shared in comments. */
+function authorizeDrive() { DriveApp.getRootFolder().getName(); Logger.log('Drive access is ready.'); }
