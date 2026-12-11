@@ -394,15 +394,12 @@ button.person:active{background:var(--fill-4)}
 .cmt.pending{opacity:.55}
 .sel,.sel *{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;cursor:text}
 .sel a,.sel a *{cursor:pointer}
-.lchip{display:inline-flex;align-items:center;gap:8px;max-width:100%;vertical-align:middle;margin:3px 2px;padding:4px 10px 4px 4px;border-radius:12px;background:var(--fill-4);box-shadow:inset 0 0 0 .5px var(--sep);color:var(--text);white-space:nowrap;line-height:1.15;transition:background .2s,transform .25s var(--spring)}
+.lchip{display:inline-flex;align-items:center;gap:5px;max-width:100%;vertical-align:baseline;margin:0 1px;padding:1px 9px 1px 3px;border-radius:999px;background:var(--fill-4);box-shadow:inset 0 0 0 .5px var(--sep);color:var(--accent);font-size:.86em;font-weight:600;letter-spacing:-.1px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .2s}
 .lchip:hover{background:var(--accent-soft)}
-.lchip:active{transform:scale(.97)}
-.lchip .lk-ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;flex:none;color:#fff}
-.lchip .lk-ic svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.lchip .lk-t{display:flex;flex-direction:column;min-width:0}
-.lchip b{font-size:14px;font-weight:600;letter-spacing:-.15px;overflow:hidden;text-overflow:ellipsis;max-width:260px}
-.lchip small{font-size:11.5px;color:var(--text-2);letter-spacing:-.05px;overflow:hidden;text-overflow:ellipsis}
-.lchip .lk-go{width:14px;height:14px;flex:none;stroke:var(--text-3);fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.lchip .lk-ic{width:16px;height:16px;border-radius:5px;display:grid;place-items:center;flex:none;overflow:hidden}
+.lchip .lk-ic img{width:16px;height:16px;display:block}
+.lchip .lk-ic svg{display:none;width:11px;height:11px;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.lchip .lk-ic.fb svg{display:block}
 .cmt.mine .lchip{background:color-mix(in srgb,var(--surface) 70%,transparent)}
 .ho-notes,.old-notes,.phead .desc{white-space:pre-wrap;overflow-wrap:anywhere}
 
@@ -3639,38 +3636,39 @@ function linkInfo(raw) {
   let u; try { u = new URL(/^www\./i.test(raw) ? 'https://' + raw : raw); } catch (e) { return null; }
   const h = u.hostname.replace(/^www\./, '').toLowerCase(), seg = u.pathname.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch (e) { return x; } });
   const nice = x => String(x || '').replace(/---/g, ' – ').replace(/[-_+]+/g, ' ').replace(/\s+/g, ' ').trim();
-  const R = (kind, g, bg, title, sub, id) => ({ kind, g, bg, title: title || sub, sub, id: id || '' });
+  const G = n => 'https://ssl.gstatic.com/images/branding/product/2x/' + n + '_2020q4_48dp.png';
+  const R = (kind, g, bg, title, sub, id, ico) => ({ kind, g, bg, title: title || sub, sub, id: id || '', ico: ico || 'https://www.google.com/s2/favicons?sz=64&domain=' + h });
   if (/(^|\.)figma\.com$/.test(h)) {
     const k = { design: 'Design', file: 'Design', board: 'FigJam', proto: 'Prototype', slides: 'Slides', make: 'Make', deck: 'Slides' }[seg[0]] || '';
     return R('figma', 'pen', '#a259ff', nice(seg[2]) || 'Figma file', 'Figma' + (k ? ' · ' + k : ''));
   }
   if (h === 'drive.google.com') {
     const i = seg.indexOf('folders'), f = seg.indexOf('d'), id = i >= 0 ? seg[i + 1] : f >= 0 ? seg[f + 1] : u.searchParams.get('id') || '';
-    return i >= 0 ? R('drive', 'folder', '#1fa463', 'Shared folder', 'Google Drive · Folder', id) : R('drive', 'file', '#1fa463', 'Shared file', 'Google Drive · File', id);
+    return i >= 0 ? R('drive', 'folder', '#1fa463', 'Shared folder', 'Google Drive · Folder', id, G('drive')) : R('drive', 'file', '#1fa463', 'Shared file', 'Google Drive · File', id, G('drive'));
   }
   if (h === 'docs.google.com') {
     const f = seg.indexOf('d'), id = f >= 0 ? seg[f + 1] : '';
-    const t = { document: ['doc', '#4285f4', 'Google Docs', 'Document'], spreadsheets: ['grid', '#0f9d58', 'Google Sheets', 'Spreadsheet'], presentation: ['slides', '#f4b400', 'Google Slides', 'Presentation'], forms: ['form', '#7248b9', 'Google Forms', 'Form'] }[seg[0]] || ['file', '#1fa463', 'Google Drive', 'Shared file'];
-    return R('gdoc', t[0], t[1], t[3], t[2], seg[0] === 'forms' ? '' : id);
+    const t = { document: ['doc', '#4285f4', 'Google Docs', 'Document', 'docs'], spreadsheets: ['grid', '#0f9d58', 'Google Sheets', 'Spreadsheet', 'sheets'], presentation: ['slides', '#f4b400', 'Google Slides', 'Presentation', 'slides'], forms: ['form', '#7248b9', 'Google Forms', 'Form', 'forms'] }[seg[0]] || ['file', '#1fa463', 'Google Drive', 'Shared file', 'drive'];
+    return R('gdoc', t[0], t[1], t[3], t[2], seg[0] === 'forms' ? '' : id, G(t[4]));
   }
-  if (/(^|\.)canva\.com$/.test(h)) return R('canva', 'pen', '#00c4cc', nice(seg[3]) || 'Canva design', 'Canva');
-  if (/youtube\.com$|youtu\.be$/.test(h)) return R('yt', 'play', '#ff0033', seg[0] === 'shorts' ? 'Short' : 'Video', 'YouTube');
-  if (/instagram\.com$/.test(h)) return R('ig', 'cam', '#e1306c', ['p', 'reel', 'reels', 'tv'].includes(seg[0]) ? (seg[0] === 'p' ? 'Post' : 'Reel') : seg[0] ? '@' + seg[0] : 'Instagram', 'Instagram');
+  if (/(^|\.)canva\.com$/.test(h)) return R('canva', 'pen', '#00c4cc', '', 'Canva · Design');
+  if (/youtube\.com$|youtu\.be$/.test(h)) return R('yt', 'play', '#ff0033', '', 'YouTube · ' + (seg[0] === 'shorts' ? 'Short' : 'Video'));
+  if (/instagram\.com$/.test(h)) return R('ig', 'cam', '#e1306c', '', 'Instagram · ' + (seg[0] === 'p' ? 'Post' : ['reel', 'reels', 'tv'].includes(seg[0]) ? 'Reel' : 'Profile'));
   if (/tiktok\.com$/.test(h)) return R('tt', 'play', '#111', seg[0] && seg[0][0] === '@' ? seg[0] : 'Video', 'TikTok');
   if (/linkedin\.com$/.test(h)) return R('li', 'link', '#0a66c2', nice(seg[1]) || 'LinkedIn', 'LinkedIn');
   if (/dropbox\.com$/.test(h)) return R('db', 'box', '#0061fe', nice(seg[seg.length - 1]) || 'Dropbox', 'Dropbox');
   if (/wetransfer\.com$|we\.tl$/.test(h)) return R('wt', 'box', '#3767ea', 'Transfer', 'WeTransfer');
   if (/sharepoint\.com$|onedrive\.live\.com$|1drv\.ms$/.test(h)) return R('od', 'folder', '#0364b8', 'Shared file', 'OneDrive');
-  if (/notion\.(so|site)$/.test(h)) return R('nt', 'doc', '#37352f', nice((seg[seg.length - 1] || '').replace(/[0-9a-f]{32}$/, '')) || 'Notion page', 'Notion');
-  if (/miro\.com$/.test(h)) return R('mr', 'board', '#e8b100', 'Board', 'Miro');
+  if (/notion\.(so|site)$/.test(h)) return R('nt', 'doc', '#37352f', '', 'Notion · Page');
+  if (/miro\.com$/.test(h)) return R('mr', 'board', '#e8b100', '', 'Miro · Board');
   if (/maps\.google|google\.[a-z.]+$/.test(h) && seg[0] === 'maps' || /maps\.app\.goo\.gl$/.test(h)) return R('map', 'pin', '#34a853', nice(seg[2]) || 'Location', 'Google Maps');
   const last = nice((seg[seg.length - 1] || '').replace(/\.[a-z0-9]{2,5}$/i, ''));
-  return R('web', 'link', 'var(--text-3)', last && last.length < 60 ? last : h, h);
+  return R('web', 'link', 'var(--text-3)', '', h);
 }
 function linkChip(raw) {
   const L = linkInfo(raw); if (!L) return esc(raw);
-  const href = /^www\./i.test(raw) ? 'https://' + raw : raw, known = L.id && LINK_T[L.id];
-  return `<a class="lchip" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(href)}"${L.id && !known ? ` data-lkid="${esc(L.id)}"` : ''}><span class="lk-ic" style="background:${L.bg}"><svg viewBox="0 0 24 24">${LK_G[L.g]}</svg></span><span class="lk-t"><b>${esc(known || L.title)}</b><small>${esc(L.sub)}</small></span><svg class="lk-go" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></svg></a>`;
+  const href = /^www\./i.test(raw) ? 'https://' + raw : raw;
+  return `<a class="lchip" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(href)}"><span class="lk-ic"><img src="${esc(L.ico)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.className='lk-ic fb';this.parentNode.style.background='${L.bg}';this.remove()"><svg viewBox="0 0 24 24">${LK_G[L.g]}</svg></span>${esc(L.sub)}</a>`;
 }
 /* Splits text into plain parts (passed through fmt) and links (shown as chips). */
 function linkText(text, fmt = esc) {
