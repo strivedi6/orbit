@@ -414,6 +414,7 @@ ol.steps .sn{flex:none;width:24px;height:24px;border-radius:50%;background:var(-
 ol.steps li>div{min-width:0}
 .kw{font-weight:600}
 .vtok{display:inline-block;padding:0 7px;border-radius:6px;background:var(--fill-4);font-size:13.5px;font-weight:500;line-height:1.6}
+.cmd{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--fill-4);line-height:1.5}
 .kv-tbl{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:baseline;margin-top:8px;font-size:14px}
 .kv-tbl>span:first-child,.kv-tbl>.vtok{justify-self:start;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .sel,.sel *{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;cursor:text}
@@ -3590,6 +3591,7 @@ function calSettingsHtml() {
 }
 const calModeRow = c => `<div class="li" style="flex-wrap:wrap"><span class="ico" style="background:var(--gray)">${ic('lock')}</span><span class="lbl">Show</span>
   <div class="seg">${[['titles', 'Titles'], ['busy', 'Busy Only']].map(([k, l]) => `<button class="${(c.mode || 'titles') === k ? 'on' : ''}" data-act="calMode" data-m="${k}">${l}</button>`).join('')}</div></div>`;
+const SC_CMD = 'cd /tmp && curl -fsSL -o orbit.wflow https://strivedi6.github.io/orbit/shortcut/orbit-meetings-unsigned.shortcut && shortcuts sign -m anyone -i orbit.wflow -o "Orbit Meetings.shortcut" && open "Orbit Meetings.shortcut"';
 function calSetupHtml() {
   const c = D().calendar;
   if (!S.calKey && !S.calLoading) { S.calLoading = 1; API.call('calLink', {}).then(r => { S.calKey = r.key; S.calLoading = 0; S.data.calendar = { mode: r.mode, syncedAt: r.syncedAt, events: r.events }; render({ soft: true }); }).catch(e => { S.calLoading = 0; toast(e.message, true); }); }
@@ -3605,7 +3607,15 @@ function calSetupHtml() {
     <div class="section-title">You’ll paste these into the Shortcut</div><div class="menu">
       ${copyRow('cloud', 'var(--teal)', 'Orbit address', url)}${copyRow('key', 'var(--indigo)', 'Your personal key', key)}</div>
     <p class="section-foot">Keep the key to yourself: with it, anyone could send meetings into your Orbit. Make a new one below if it ever gets out.</p>
-    <div class="section-title">1 · Make the Shortcut on your iPhone</div><div class="menu"><ol class="steps">
+    <div class="section-title">1 · Add the ready-made Shortcut (on your Mac)</div><div class="menu"><ol class="steps">
+      ${step(1, `Copy your ${k('personal key')} above.`)}
+      ${step(2, `Open ${k('Terminal')} on your Mac (press ⌘ Space and type Terminal), paste this line and press Return:
+        <div class="cmd mono sel">${esc(SC_CMD)}</div><button class="btn sm gray" data-act="copyVal" data-v="${esc(SC_CMD)}" style="margin-top:8px">Copy Command</button>`)}
+      ${step(3, `The Shortcuts app opens. Click ${k('Add Shortcut')} and paste your key when it asks.`)}
+      ${step(4, `It appears on your iPhone through iCloud within a minute. On the iPhone, open Shortcuts, tap ${k('Orbit Meetings')} once and choose ${k('Allow')} for Calendar and for sending to Google. Then come back here.`)}
+    </ol></div>
+    <p class="section-foot">It sends your upcoming events from all calendars on the phone. To use only your Hilton one, tap the Shortcut’s ${k('Get Upcoming Events')} action and choose the calendar.</p>
+    <div class="section-title">Or build it by hand on your iPhone</div><div class="menu"><ol class="steps">
       ${step(1, `Open the ${k('Shortcuts')} app, tap ${k('+')} and name it ${k('Orbit Meetings')}.`)}
       ${step(2, `Add ${k('Find Calendar Events')}. Tap ${k('Add Filter')}: ${v('Calendar')} ${v('is')} your Hilton calendar. Add another filter: ${v('Start Date')} ${v('is in the next')} ${v('7 days')}.`)}
       ${step(3, `Add ${k('Repeat with Each')}. It repeats over the Calendar Events.`)}
