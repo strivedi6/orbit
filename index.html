@@ -392,6 +392,30 @@ button.person:active{background:var(--fill-4)}
 .cmt .del{color:var(--text-3);font-size:12px;margin-left:auto}
 .cmt.mine .bubble{background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
 .cmt.pending{opacity:.55}
+
+.mt-row{gap:12px;min-height:56px}
+.mt-row .mt-time{display:flex;flex-direction:column;align-items:flex-end;width:48px;flex:none;font-size:15px;line-height:1.2;padding-right:12px;border-right:3px solid var(--accent);align-self:stretch;justify-content:center}
+.mt-row .mt-time b{font-weight:600;letter-spacing:-.2px}
+.mt-row .mt-time small{font-size:12.5px;color:var(--text-2)}
+.mt-row .lbl{min-width:0}
+.mt-row.past{opacity:.5}
+.mt-row.past .mt-time{border-color:var(--sep)}
+.mt-row.live .mt-time{border-color:var(--green)}
+.mt-now{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
+.mt-join{text-decoration:none;flex:none}
+.section-title .mt-upd{font-size:13px;font-weight:400;color:var(--text-2);margin-left:auto}
+.mt-row .mt-time b.ad{font-size:13px;white-space:nowrap}
+@media (max-width:700px){.mt-now{display:none}}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;word-break:break-all;white-space:normal}
+ol.steps{list-style:none;margin:0;padding:6px 16px 8px;display:flex;flex-direction:column}
+ol.steps li{display:flex;gap:12px;padding:10px 0;font-size:15px;line-height:1.45;letter-spacing:-.2px;border-bottom:.5px solid var(--sep)}
+ol.steps li:last-child{border-bottom:0}
+ol.steps .sn{flex:none;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:13px;font-weight:600;display:grid;place-items:center;margin-top:1px}
+ol.steps li>div{min-width:0}
+.kw{font-weight:600}
+.vtok{display:inline-block;padding:0 7px;border-radius:6px;background:var(--fill-4);font-size:13.5px;font-weight:500;line-height:1.6}
+.kv-tbl{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:baseline;margin-top:8px;font-size:14px}
+.kv-tbl>span:first-child,.kv-tbl>.vtok{justify-self:start;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .sel,.sel *{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;cursor:text}
 .sel a,.sel a *{cursor:pointer}
 .lchip{display:inline;margin:0 1px;padding:2px 9px 3px 4px;-webkit-box-decoration-break:clone;box-decoration-break:clone;border-radius:999px;background:var(--fill-4);box-shadow:inset 0 0 0 .5px var(--sep);color:var(--accent);font-size:.86em;font-weight:600;letter-spacing:-.1px;white-space:nowrap;transition:background .2s}
@@ -1086,9 +1110,10 @@ var TABLES = {
   activity:   ['id','teamId','userId','type','refId','text','targets','createdAt'],
   settings:   ['id','value','updatedAt'],
   handovers:  ['id','teamId','fromId','toId','title','startDate','endDate','notes','projects','tasks','status','ackAt','createdAt','updatedAt'],
-  pushsubs:   ['id','userId','endpoint','key','hour','tzOffset','device','lastSent','createdAt']
+  pushsubs:   ['id','userId','endpoint','key','hour','tzOffset','device','lastSent','createdAt'],
+  calfeeds:   ['id','userId','key','mode','events','syncedAt','createdAt']
 };
-var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1 };
+var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1 };
 var REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅', '🙏', '🔥'];
 var DEFAULT_STAGES = [
   { id: 'todo', name: 'To Do', color: 'gray' }, { id: 'doing', name: 'In Progress', color: 'blue' },
@@ -1258,7 +1283,7 @@ function canSeeTask(DB, u, t) {
   return p ? canSeeProject(u, p) : canSeeTeam(u, t.teamId);
 }
 /* Today's summary for one person: what's due today and what's overdue, with where a tap should go. */
-function dailySummary(DB, u, today) {
+function dailySummary(DB, u, today, off) {
   loadHandoverAccess(DB);
   var open = DB.all('tasks').filter(function (t) {
     if (!t.due || listOf(t.assignees).indexOf(u.id) < 0 || t.completedAt) return false;
@@ -1267,12 +1292,47 @@ function dailySummary(DB, u, today) {
   });
   var dueToday = open.filter(function (t) { return t.due === today; }), overdue = open.filter(function (t) { return t.due < today; });
   var first = (u.name || '').split(' ')[0], n = dueToday.length, o = overdue.length;
-  var title = !n && !o ? 'Nothing due today' : first ? 'Good morning, ' + first : 'Today in Orbit';
-  var parts = []; if (n) parts.push(n + (n === 1 ? ' task due today' : ' tasks due today')); if (o) parts.push(o + ' overdue');
+  var mt = meetingsOn_(DB, u, today, Number(off) || 0), k = mt.length;
+  var title = !n && !o && !k ? 'Nothing due today' : first ? 'Good morning, ' + first : 'Today in Orbit';
+  var parts = []; if (k) parts.push(k + (k === 1 ? ' meeting' : ' meetings') + ', first at ' + mt[0]); if (n) parts.push(n + (n === 1 ? ' task due today' : ' tasks due today')); if (o) parts.push(o + ' overdue');
   var names = dueToday.concat(overdue).slice(0, 3).map(function (t) { return t.title; });
   var body = parts.join(' · ') + (names.length ? ': ' + names.join(', ') + (n + o > 3 ? '…' : '') : '');
-  var url = n + o === 1 ? '#/task/' + (dueToday[0] || overdue[0]).id : '#/mytasks';
-  return { count: n + o, today: n, overdue: o, title: title, body: body || 'Open Orbit to plan your day.', url: url };
+  var url = n + o === 1 ? '#/task/' + (dueToday[0] || overdue[0]).id : n + o ? '#/mytasks' : '#/home';
+  return { count: n + o + k, meetings: k, today: n, overdue: o, title: title, body: body || 'Open Orbit to plan your day.', url: url };
+}
+/* Outlook meetings: Hilton doesn't allow apps to connect to Outlook, so a Shortcut on the person's iPhone
+   reads the meetings the phone already has and sends them here with a personal key. Only that person sees them. */
+var JOIN_RE = /https:\/\/[^\s<>"')\]]*(?:teams\.microsoft\.com\/l\/meetup-join|teams\.live\.com\/meet|zoom\.us\/[jw]\/|meet\.google\.com\/|webex\.com\/)[^\s<>"')\]]*/i;
+function calKey_() { return (typeof Utilities !== 'undefined' ? Utilities.getUuid() : (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : uid('m') + uid('m'))).replace(/-/g, ''); }
+function calFeed_(DB, u) { return DB.find('calfeeds', function (x) { return x.userId === u.id; }); }
+function calOut_(f, withKey) { var o = { mode: f.mode || 'titles', syncedAt: f.syncedAt || '', events: listOf(f.events) }; if (withKey) o.key = f.key; return o; }
+function calEvents_(v) {
+  if (Array.isArray(v)) return v.map(function (x) { if (typeof x !== 'string') return x; try { return JSON.parse(x); } catch (e) { return null; } }).filter(Boolean);
+  var s = String(v || ''), out = [], depth = 0, start = -1, inStr = false, esc = false;
+  for (var i = 0; i < s.length; i++) {   // pull every {...} object out of the text, whatever separates them
+    var c = s[i];
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') { if (depth) inStr = true; continue; }
+    if (c === '{') { if (!depth) start = i; depth++; }
+    else if (c === '}' && depth) { depth--; if (!depth) { try { out.push(JSON.parse(s.slice(start, i + 1))); } catch (e) { } } }
+  }
+  return out;
+}
+function calClean_(x, mode) {
+  if (!x || typeof x !== 'object') return null;
+  var g = function () { for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (x[k] != null && x[k] !== '') return x[k]; } return ''; };
+  var st = Date.parse(str(g('s', 'start', 'Start Date'))), en = Date.parse(str(g('e', 'end', 'End Date')));
+  if (isNaN(st)) return null; if (isNaN(en) || en < st) en = st;
+  var loc = str(g('l', 'location', 'Location'), 200), notes = str(g('n', 'notes', 'Notes'), 20000), url = str(g('u', 'url', 'URL'), 2000);
+  var join = ((url + ' ' + loc + ' ' + notes).match(JOIN_RE) || [''])[0].slice(0, 1500);
+  var busy = mode === 'busy';
+  return { t: busy ? 'Busy' : (str(g('t', 'title', 'Title'), 150) || 'Meeting'), s: new Date(st).toISOString(), e: new Date(en).toISOString(),
+    a: /^(1|true|yes)$/i.test(str(g('a', 'allDay', 'Is All Day'))) ? 1 : 0, l: busy ? '' : loc.slice(0, 120), j: join };
+}
+function meetingsOn_(DB, u, today, off) {
+  var f = calFeed_(DB, u); if (!f) return [];
+  return listOf(f.events).filter(function (ev) { return !ev.a && new Date(Date.parse(ev.s) + off * 60000).toISOString().slice(0, 10) === today; })
+    .sort(function (a, b) { return a.s < b.s ? -1 : 1; }).map(function (ev) { return new Date(Date.parse(ev.s) + off * 60000).toISOString().slice(11, 16); });
 }
 /* Handovers: while one is active, the person covering can see and work on the projects and tasks in it. */
 var HO = {};
@@ -1416,6 +1476,7 @@ var ACTIONS = {
       activity: activity,
       admin: admin ? adminInfo(DB) : null,
       app: appSettings(DB),
+      calendar: (function () { var f = calFeed_(DB, u); return f ? calOut_(f) : null; })(),
       serverTime: nowISO()
     };
   },
@@ -1607,7 +1668,7 @@ var ACTIONS = {
     if (!s) fail('Not found.');
     var u = DB.get('users', s.userId); if (!u) fail('Not found.');
     var today = new Date(Date.now() + (Number(s.tzOffset) || 0) * 60000).toISOString().slice(0, 10);
-    return dailySummary(DB, u, today);
+    return dailySummary(DB, u, today, s.tzOffset);
   },
   testPush: function (DB, r) {
     var u = auth(DB, r.token);
@@ -1616,6 +1677,37 @@ var ACTIONS = {
     subs.forEach(function (x) { if (pushHook('send', x)) sent++; else DB.remove('pushsubs', x.id); });
     if (!sent) fail('No device is set up for notifications yet.');
     return { sent: sent };
+  },
+
+  /* ---------- Outlook meetings from the person's iPhone ---------- */
+  calLink: function (DB, r) {
+    var u = auth(DB, r.token), f = calFeed_(DB, u);
+    if (!f) { f = { id: uid('c'), userId: u.id, key: calKey_(), mode: 'titles', events: [], syncedAt: '', createdAt: nowISO() }; DB.insert('calfeeds', f); }
+    var patch = {}, any = false;
+    if (r.reset) { patch.key = calKey_(); any = true; }
+    if (r.mode === 'titles' || r.mode === 'busy') { patch.mode = r.mode; any = true;
+      if (r.mode === 'busy') patch.events = listOf(f.events).map(function (ev) { return { t: 'Busy', s: ev.s, e: ev.e, a: ev.a, l: '', j: ev.j }; }); }
+    if (any) { DB.update('calfeeds', f.id, patch); f = DB.get('calfeeds', f.id); }
+    return calOut_(f, true);
+  },
+  calUnlink: function (DB, r) {
+    var u = auth(DB, r.token), f = calFeed_(DB, u);
+    if (f) DB.remove('calfeeds', f.id);
+    return { ok: true };
+  },
+  /* Called by the iPhone Shortcut (no sign-in there, only the personal key). */
+  calPush: function (DB, r) {
+    var key = str(r.key, 100), f = key ? DB.find('calfeeds', function (x) { return x.key === key; }) : null;
+    if (!f) fail('This calendar key isn’t recognised. Copy it again from Orbit → Settings → Outlook Calendar.');
+    var now = Date.now(), out = [], seen = {};
+    var add = function (ev) { var k = ev.s + '|' + ev.t; if (!ev || seen[k]) return; seen[k] = 1; out.push(ev); };
+    calEvents_(r.events).forEach(function (x) { var ev = calClean_(x, f.mode); if (ev) add(ev); });
+    // the Shortcut only finds meetings that haven't started yet, so keep the ones from earlier today
+    listOf(f.events).forEach(function (ev) { var st = Date.parse(ev.s); if (st < now && st > now - 86400000) add(ev); });
+    out = out.filter(function (ev) { return Date.parse(ev.e) > now - 86400000 && Date.parse(ev.s) < now + 15 * 86400000; })
+      .sort(function (a, b) { return a.s < b.s ? -1 : 1; }).slice(0, 150);
+    DB.update('calfeeds', f.id, { events: out, syncedAt: nowISO() });
+    return { ok: true, meetings: out.length };
   },
 
   /* ---------- handovers (someone leaving or going on leave) ---------- */
@@ -2129,6 +2221,8 @@ const IC = {
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4',
   chevR: 'M9 6l6 6-6 6', chevL: 'M15 6l-6 6 6 6', chevD: 'M6 9l6 6 6-6', updown: 'M8 9l4-4 4 4 M8 15l4 4 4-4',
   cal: 'M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z M4 10h16 M8 2v4 M16 2v4',
+  video: 'M3 7a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M16 10l5-3v10l-5-3z',
+  phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M11 18h2',
   today: 'M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z M4 10h16 M8 2v4 M16 2v4 M12 14h.01',
   flag: 'M5 21V4 M5 4h11l-2 4 2 4H5',
   clip: 'M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48',
@@ -2757,7 +2851,7 @@ const PRIOR = t => ({ urgent: 4, high: 3, medium: 2, low: 1 })[t.priority] || 0;
 /* ---------------- render root ---------------- */
 const app = () => $('#app');
 let lastKey = '';
-const ROUTE_VIEWS = ['home', 'mytasks', 'projects', 'team', 'workload', 'activity', 'settings', 'handovers', 'people', 'org'];
+const ROUTE_VIEWS = ['home', 'mytasks', 'projects', 'team', 'workload', 'activity', 'settings', 'handovers', 'people', 'org', 'calsetup'];
 function routeHash() {
   if (S.taskId) return '#/task/' + S.taskId;
   if (S.view === 'project' && S.projectId) return '#/project/' + S.projectId;
@@ -2888,11 +2982,11 @@ function renderTabs() {
 }
 
 /* ---------------- navbar ---------------- */
-const TITLES = { home: 'Home', mytasks: 'My Tasks', projects: 'Projects', team: 'Team', people: 'People', org: 'Properties & Teams', workload: 'Workload', handovers: 'Handovers', handover: 'Handover', settings: 'Settings', activity: 'Activity', search: 'Search' };
+const TITLES = { home: 'Home', mytasks: 'My Tasks', projects: 'Projects', team: 'Team', people: 'People', org: 'Properties & Teams', workload: 'Workload', handovers: 'Handovers', handover: 'Handover', calsetup: 'Outlook Calendar', settings: 'Settings', activity: 'Activity', search: 'Search' };
 function navbarHtml() {
   const p = S.view === 'project' ? projById(S.projectId) : null;
   const title = p ? esc(p.name) : TITLES[S.view] || '';
-  const back = p || S.view === 'settings' || S.view === 'activity' || S.view === 'search' || S.view === 'handovers' || S.view === 'handover';
+  const back = p || S.view === 'settings' || S.view === 'activity' || S.view === 'search' || S.view === 'handovers' || S.view === 'handover' || S.view === 'calsetup';
   const newAct = S.view === 'projects' ? 'newProject' : 'newTask';
   return `<div class="navbar" id="nav">
     ${back ? `<button class="circle glass mob-only" data-act="back" aria-label="Back">${ic('chevL')}</button>` : `<button class="circle glass mob-only" data-act="go" data-v="settings" aria-label="Settings">${av(me(), '')}</button>`}
@@ -2922,6 +3016,7 @@ function viewHtml() {
     case 'handovers': return handoversHtml();
     case 'handover': return handoverHtml();
     case 'settings': return settingsHtml();
+    case 'calsetup': return calSetupHtml();
     case 'activity': return activityHtml();
     case 'search': return searchHtml();
   }
@@ -3049,7 +3144,7 @@ function homeHtml() {
   const doneWk = mine.filter(t => isDone(t) && t.completedAt && (Date.now() - new Date(t.completedAt)) < 7 * 864e5).length;
   const d = new Date(), prop = currentProperty();
   const tile = (f, icon, color, n, label) => `<button data-act="myFilter" data-f="${f}"><div class="top"><span class="ico" style="background:${cvar(color)}">${ic(icon)}</span><span class="num tnum" data-count>${n}</span></div><span class="nm">${label}</span></button>`;
-  const pend = pendingUsers();
+  const pend = pendingUsers(), meet = meetingsHtml();
   const projs = projects();
   // open tasks in this team that don't belong to any project
   const loose = D().tasks.filter(t => !t.projectId && !t.parentId && !isDone(t) && !notYet(t) && taskInScope(t))
@@ -3060,6 +3155,7 @@ function homeHtml() {
     <div class="home-desk">${prop.name ? `<div class="prop-badge">${plogo(prop)}${esc(prop.name)}</div>` : ''} ${scopePill()}</div>
     ${scopeDuo()}
     <div class="smart">${tile('today', 'today', 'blue', today, 'Today')}${tile('overdue', 'alert', 'red', over, 'Overdue')}${tile('open', 'person', 'orange', open.length, 'Assigned to Me')}${tile('done', 'done', 'green', doneWk, 'Done This Week')}</div>
+    ${meet}
     ${pend.length ? `<button class="banner" data-act="goRequests"><span class="ico" style="background:var(--orange);border-radius:50%">${ic('personPlus')}</span>
       <div style="flex:1;min-width:0"><div class="t">${pend.length} ${pend.length === 1 ? 'person is' : 'people are'} waiting for approval</div><div class="d">${esc(pend.map(u => u.name).join(', '))}</div></div>${ic('chevR', 's')}</button>` : ''}
     ${pushAsk() ? `<div class="menu push-ask" style="margin-bottom:18px"><div class="li"><span class="ico" style="background:var(--red)">${ic('bell')}</span><span class="lbl">Get a morning summary<div class="sub">One notification a day with what’s due today and overdue. Tap it to open your tasks.</div></span>
@@ -3445,6 +3541,7 @@ function settingsHtml() {
       <button class="li" data-act="changePin"><span class="ico" style="background:var(--blue)">${ic('lock')}</span><span class="lbl">Change PIN</span><span class="chev">${ic('chevR', 's')}</span></button>
     </div>
     ${notifyHtml()}
+    ${calSettingsHtml()}
     <div class="section-title">Appearance</div>
     <div class="menu"><div class="li" style="flex-wrap:wrap"><span class="ico" style="background:var(--purple)">${ic('moon')}</span><span class="lbl">Theme</span>
       <div class="seg" id="seg-theme">${['system', 'light', 'dark'].map(t => `<button class="${theme === t ? 'on' : ''}" data-act="theme" data-t="${t}">${t === 'system' ? 'Automatic' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div></div>
@@ -3461,6 +3558,73 @@ function settingsHtml() {
     <p class="section-foot" style="text-align:center;margin-top:14px">${(S.data.app || {}).sessionHours ? `${CONFIG.APP_NAME} signs you out every ${esc(sessionLabel(S.data.app.sessionHours))}, so you always have the newest version.` : `${CONFIG.APP_NAME} stays signed in on this device until you sign out.`}</p>`;
 }
 
+
+/* ---------------- Outlook meetings (sent from the person's iPhone by a Shortcut) ---------------- */
+const agoTxt = iso => { const a = ago(iso); return a === 'now' ? 'just now' : /^\d+[mhd]$/.test(a) ? a + ' ago' : 'on ' + a; };
+const hm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+function meetingsHtml() {
+  const c = D().calendar; if (!c || !(c.events || []).length) return '';
+  const now = Date.now(), evs = c.events.map(e => Object.assign({}, e, { st: Date.parse(e.s), en: Date.parse(e.e || e.s) })), dayOf = t => isoDay(new Date(t));
+  const tm = new Date(); tm.setDate(tm.getDate() + 1);
+  let label = 'Today’s Meetings', list = evs.filter(e => dayOf(e.st) === todayStr());
+  if (!list.some(e => e.en > now)) { const l2 = evs.filter(e => dayOf(e.st) === isoDay(tm)); if (l2.length) { label = 'Tomorrow’s Meetings'; list = l2; } }
+  if (!list.length) return '';
+  list.sort((a, b) => (b.a - a.a) || a.st - b.st);
+  const today = label.startsWith('Today');
+  const rows = list.map(e => {
+    const live = !e.a && e.st <= now && e.en > now, past = today && !e.a && e.en <= now;
+    return `<div class="li mt-row ${past ? 'past' : ''} ${live ? 'live' : ''}"><div class="mt-time tnum">${e.a ? '<b class="ad">All day</b>' : `<b>${hm(e.st)}</b><small>${hm(e.en)}</small>`}</div>
+      <span class="lbl">${esc(e.t)}${e.l ? `<div class="sub">${esc(e.l)}</div>` : ''}</span>
+      ${live ? '<span class="chip mt-now">Now</span>' : ''}${e.j && !past ? `<a class="btn sm ${live ? 'primary' : 'gray'} mt-join" href="${esc(e.j)}" target="_blank" rel="noopener noreferrer">${ic('video', 's')}<span>Join</span></a>` : ''}</div>`;
+  }).join('');
+  return `<div class="section-title">${label} <span class="n tnum">${list.length}</span><span class="sp"></span><button class="link mt-upd" data-act="go" data-v="calsetup">Updated ${esc(agoTxt(c.syncedAt))}</button></div><div class="menu mt-list">${rows}</div>`;
+}
+function calSettingsHtml() {
+  const c = D().calendar;
+  if (!c) return `<div class="section-title">Outlook Calendar</div><div class="menu">
+    <button class="li" data-act="calConnect"><span class="ico" style="background:var(--blue)">${ic('cal')}</span><span class="lbl">Show my Outlook meetings<div class="sub">Your iPhone sends your meetings to Orbit. Nothing connects to your Hilton account.</div></span><span class="chev">${ic('chevR', 's')}</span></button></div>`;
+  const n = (c.events || []).filter(e => Date.parse(e.e) > Date.now()).length;
+  return `<div class="section-title">Outlook Calendar</div><div class="menu">
+    <button class="li" data-act="go" data-v="calsetup"><span class="ico" style="background:var(--blue)">${ic('cal')}</span><span class="lbl">Meetings from your iPhone<div class="sub">${c.syncedAt ? 'Updated ' + esc(agoTxt(c.syncedAt)) + ' · ' + n + (n === 1 ? ' upcoming meeting' : ' upcoming meetings') : 'Waiting for the first update from your iPhone'}</div></span><span class="chev">${ic('chevR', 's')}</span></button>
+    ${calModeRow(c)}</div>`;
+}
+const calModeRow = c => `<div class="li" style="flex-wrap:wrap"><span class="ico" style="background:var(--gray)">${ic('lock')}</span><span class="lbl">Show</span>
+  <div class="seg">${[['titles', 'Titles'], ['busy', 'Busy Only']].map(([k, l]) => `<button class="${(c.mode || 'titles') === k ? 'on' : ''}" data-act="calMode" data-m="${k}">${l}</button>`).join('')}</div></div>`;
+function calSetupHtml() {
+  const c = D().calendar;
+  if (!S.calKey && !S.calLoading) { S.calLoading = 1; API.call('calLink', {}).then(r => { S.calKey = r.key; S.calLoading = 0; S.data.calendar = { mode: r.mode, syncedAt: r.syncedAt, events: r.events }; render({ soft: true }); }).catch(e => { S.calLoading = 0; toast(e.message, true); }); }
+  const url = CONFIG.API_URL || 'Shown in the live app (this is the demo)', key = S.calKey || '…';
+  const copyRow = (icn, color, label, v) => `<div class="li"><span class="ico" style="background:${color}">${ic(icn)}</span><span class="lbl">${label}<div class="sub mono sel">${esc(v)}</div></span><button class="btn sm gray" data-act="copyVal" data-v="${esc(v)}">Copy</button></div>`;
+  const step = (n, html) => `<li><span class="sn tnum">${n}</span><div>${html}</div></li>`;
+  const k = t => `<b class="kw">${t}</b>`, v = t => `<span class="vtok">${t}</span>`;
+  return `<h1 class="large-title">Outlook Calendar</h1>
+    <p class="lt-sub" style="white-space:normal">Hilton doesn’t allow apps to connect to Outlook, so your iPhone does the work: a Shortcut reads the meetings your iPhone already shows and sends them to Orbit. Only you see them.</p>
+    <div class="section-title">Status</div><div class="menu">
+      <div class="li"><span class="ico" style="background:${c && c.syncedAt ? 'var(--green)' : 'var(--orange)'}">${ic(c && c.syncedAt ? 'check' : 'clock')}</span><span class="lbl">${c && c.syncedAt ? 'Working' : 'Not set up yet'}<div class="sub">${c && c.syncedAt ? 'Last update ' + esc(agoTxt(c.syncedAt)) + ' · ' + (c.events || []).length + ' meetings saved' : 'Follow the steps below, then run the Shortcut once.'}</div></span></div>
+      ${c ? calModeRow(c) : ''}</div>
+    <div class="section-title">You’ll paste these into the Shortcut</div><div class="menu">
+      ${copyRow('cloud', 'var(--teal)', 'Orbit address', url)}${copyRow('key', 'var(--indigo)', 'Your personal key', key)}</div>
+    <p class="section-foot">Keep the key to yourself: with it, anyone could send meetings into your Orbit. Make a new one below if it ever gets out.</p>
+    <div class="section-title">1 · Make the Shortcut on your iPhone</div><div class="menu"><ol class="steps">
+      ${step(1, `Open the ${k('Shortcuts')} app, tap ${k('+')} and name it ${k('Orbit Meetings')}.`)}
+      ${step(2, `Add ${k('Find Calendar Events')}. Tap ${k('Add Filter')}: ${v('Calendar')} ${v('is')} your Hilton calendar. Add another filter: ${v('Start Date')} ${v('is in the next')} ${v('7 days')}.`)}
+      ${step(3, `Add ${k('Repeat with Each')}. It repeats over the Calendar Events.`)}
+      ${step(4, `Inside the repeat, add ${k('Dictionary')} and add 7 ${k('Text')} items. Type the key on the left; for the value tap ${k('Repeat Item')} and choose the detail:
+        <div class="kv-tbl">${[['t', 'Title'], ['s', 'Start Date → tap it, Date Format: ISO 8601, Include Time on'], ['e', 'End Date → same: ISO 8601, Include Time on'], ['l', 'Location'], ['n', 'Notes (only used to find the Teams link)'], ['a', 'Is All Day'], ['u', 'URL']].map(([a, b]) => `<span class="vtok">${a}</span><span>${b}</span>`).join('')}</div>`)}
+      ${step(5, `Below ${k('End Repeat')}, add ${k('Get Contents of URL')}. Paste the ${k('Orbit address')}. Tap ${k('›')} to show more: Method ${v('POST')}, Request Body ${v('JSON')}, then add 3 ${k('Text')} fields:
+        <div class="kv-tbl"><span class="vtok">action</span><span>calPush</span><span class="vtok">key</span><span>your personal key</span><span class="vtok">events</span><span>tap and choose the ${k('Repeat Results')} variable</span></div>`)}
+      ${step(6, `Tap ${k('▶')} to run it. Come back here: “Working” means Orbit has your meetings.`)}
+    </ol></div>
+    <div class="section-title">2 · Let it run by itself</div><div class="menu"><ol class="steps">
+      ${step(1, `In Shortcuts, open ${k('Automation')} → ${k('+')} → ${k('Time of Day')}: ${v('7:00 AM')} ${v('Daily')}, choose ${k('Run Immediately')}, then pick ${k('Orbit Meetings')}.`)}
+      ${step(2, `Add the same for ${v('12:00 PM')} and ${v('3:00 PM')}, so changes during the day show up.`)}
+      ${step(3, `Optional: ${k('App')} → ${v('Outlook')} → ${v('Is Closed')} → ${k('Run Immediately')}. Orbit then updates each time you leave Outlook.`)}
+    </ol></div>
+    <p class="section-foot">Orbit keeps meetings for the next 7 days and the past day, and only you can see them. With <b>Busy Only</b>, titles and places aren’t saved at all, just the times and the Join link. Notes are read on your phone to find the Teams link and aren’t saved.</p>
+    <div class="menu" style="margin-top:22px">
+      <button class="li" data-act="calReset"><span class="ico" style="background:var(--orange)">${ic('key')}</span><span class="lbl">Make a New Key<div class="sub">The old key stops working. Paste the new one into the Shortcut.</div></span></button>
+      ${c ? `<button class="li" data-act="calUnlink"><span class="ico" style="background:var(--red)">${ic('trash')}</span><span class="lbl" style="color:var(--red)">Disconnect and Delete Meetings</span></button>` : ''}</div>`;
+}
 
 /* ---------------- handovers: someone leaving or going on leave hands their work to a colleague ---------------- */
 const hoIsActive = h => h.status !== 'closed' && (!h.endDate || dayDiff(h.endDate) >= -3);
@@ -3651,6 +3815,9 @@ function linkInfo(raw) {
     const t = { document: ['doc', '#4285f4', 'Google Docs', 'Document', 'docs'], spreadsheets: ['grid', '#0f9d58', 'Google Sheets', 'Spreadsheet', 'sheets'], presentation: ['slides', '#f4b400', 'Google Slides', 'Presentation', 'slides'], forms: ['form', '#7248b9', 'Google Forms', 'Form', 'forms'] }[seg[0]] || ['file', '#1fa463', 'Google Drive', 'Shared file', 'drive'];
     return R('gdoc', t[0], t[1], t[3], t[2], seg[0] === 'forms' ? '' : id, G(t[4]));
   }
+  if (/teams\.(microsoft|live)\.com$/.test(h)) return R('teams', 'video', '#5b5fc7', '', 'Microsoft Teams');
+  if (/(^|\.)zoom\.us$/.test(h)) return R('zoom', 'video', '#0b5cff', '', 'Zoom');
+  if (h === 'meet.google.com') return R('meet', 'video', '#00897b', '', 'Google Meet');
   if (/(^|\.)canva\.com$/.test(h)) return R('canva', 'pen', '#00c4cc', '', 'Canva · Design');
   if (/youtube\.com$|youtu\.be$/.test(h)) return R('yt', 'play', '#ff0033', '', 'YouTube · ' + (seg[0] === 'shorts' ? 'Short' : 'Video'));
   if (/instagram\.com$/.test(h)) return R('ig', 'cam', '#e1306c', '', 'Instagram · ' + (seg[0] === 'p' ? 'Post' : ['reel', 'reels', 'tv'].includes(seg[0]) ? 'Reel' : 'Profile'));
@@ -3983,6 +4150,13 @@ const ACT = {
   async pushYes() { try { await pushOn(8); toast('Daily summary is on at 8 AM. You can change the time in Settings.'); } catch (e) { store.set('orbit_push', { on: false, hour: 8 }); toast(e.message || 'Couldn’t turn on notifications', true); } render({ soft: true }); },
   pushLater() { store.set('orbit_push', { on: false, hour: 8 }); render({ soft: true }); toast('You can turn it on any time in Settings'); },
   async pushTest() { try { await run('testPush', {}, 'Test sent. It should arrive in a few seconds.'); } catch (e) { } },
+  async calConnect() { try { const r = await run('calLink', {}); S.calKey = r.key; S.data.calendar = { mode: r.mode, syncedAt: r.syncedAt, events: r.events }; ACT.go({ dataset: { v: 'calsetup' } }); } catch (e) { } },
+  async calMode(el) { try { const r = await run('calLink', { mode: el.dataset.m }, el.dataset.m === 'busy' ? 'Only times are kept now' : 'Meeting titles will show from the next update'); S.calKey = r.key; S.data.calendar = { mode: r.mode, syncedAt: r.syncedAt, events: r.events }; render({ soft: true }); } catch (e) { } },
+  async calReset() { if (!await confirmBox({ title: 'Make a new key?', msg: 'The Shortcut stops working until you paste the new key into it.', ok: 'Make New Key' })) return;
+    try { const r = await run('calLink', { reset: true }, 'New key made. Paste it into the Shortcut.'); S.calKey = r.key; render({ soft: true }); } catch (e) { } },
+  async calUnlink() { if (!await confirmBox({ title: 'Disconnect your calendar?', msg: 'Your meetings are deleted from Orbit and the key stops working. You can also delete the Shortcut on your iPhone.', ok: 'Disconnect', danger: true })) return;
+    try { await run('calUnlink', {}, 'Calendar disconnected'); S.calKey = ''; S.data.calendar = null; ACT.back(); } catch (e) { } },
+  copyVal(el) { navigator.clipboard.writeText(el.dataset.v).then(() => toast('Copied'), () => toast('Couldn’t copy. Press and hold the text to copy it.', true)); },
   moreDone(el) { S.doneMore[el.dataset.pid] = !S.doneMore[el.dataset.pid]; render({ soft: true }); },
   toggleDoneSubs() { S.showDoneSubs = !S.showDoneSubs; render({ soft: true }); },
   editC(el) { S.editingC = el.dataset.id; renderInsp(); setTimeout(() => { const b = $('#cedit'); if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } }, 30); },

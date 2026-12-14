@@ -245,9 +245,10 @@ var TABLES = {
   activity:   ['id','teamId','userId','type','refId','text','targets','createdAt'],
   settings:   ['id','value','updatedAt'],
   handovers:  ['id','teamId','fromId','toId','title','startDate','endDate','notes','projects','tasks','status','ackAt','createdAt','updatedAt'],
-  pushsubs:   ['id','userId','endpoint','key','hour','tzOffset','device','lastSent','createdAt']
+  pushsubs:   ['id','userId','endpoint','key','hour','tzOffset','device','lastSent','createdAt'],
+  calfeeds:   ['id','userId','key','mode','events','syncedAt','createdAt']
 };
-var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1 };
+var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1 };
 var REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅', '🙏', '🔥'];
 var DEFAULT_STAGES = [
   { id: 'todo', name: 'To Do', color: 'gray' }, { id: 'doing', name: 'In Progress', color: 'blue' },
@@ -417,7 +418,7 @@ function canSeeTask(DB, u, t) {
   return p ? canSeeProject(u, p) : canSeeTeam(u, t.teamId);
 }
 /* Today's summary for one person: what's due today and what's overdue, with where a tap should go. */
-function dailySummary(DB, u, today) {
+function dailySummary(DB, u, today, off) {
   loadHandoverAccess(DB);
   var open = DB.all('tasks').filter(function (t) {
     if (!t.due || listOf(t.assignees).indexOf(u.id) < 0 || t.completedAt) return false;
@@ -426,12 +427,47 @@ function dailySummary(DB, u, today) {
   });
   var dueToday = open.filter(function (t) { return t.due === today; }), overdue = open.filter(function (t) { return t.due < today; });
   var first = (u.name || '').split(' ')[0], n = dueToday.length, o = overdue.length;
-  var title = !n && !o ? 'Nothing due today' : first ? 'Good morning, ' + first : 'Today in Orbit';
-  var parts = []; if (n) parts.push(n + (n === 1 ? ' task due today' : ' tasks due today')); if (o) parts.push(o + ' overdue');
+  var mt = meetingsOn_(DB, u, today, Number(off) || 0), k = mt.length;
+  var title = !n && !o && !k ? 'Nothing due today' : first ? 'Good morning, ' + first : 'Today in Orbit';
+  var parts = []; if (k) parts.push(k + (k === 1 ? ' meeting' : ' meetings') + ', first at ' + mt[0]); if (n) parts.push(n + (n === 1 ? ' task due today' : ' tasks due today')); if (o) parts.push(o + ' overdue');
   var names = dueToday.concat(overdue).slice(0, 3).map(function (t) { return t.title; });
   var body = parts.join(' · ') + (names.length ? ': ' + names.join(', ') + (n + o > 3 ? '…' : '') : '');
-  var url = n + o === 1 ? '#/task/' + (dueToday[0] || overdue[0]).id : '#/mytasks';
-  return { count: n + o, today: n, overdue: o, title: title, body: body || 'Open Orbit to plan your day.', url: url };
+  var url = n + o === 1 ? '#/task/' + (dueToday[0] || overdue[0]).id : n + o ? '#/mytasks' : '#/home';
+  return { count: n + o + k, meetings: k, today: n, overdue: o, title: title, body: body || 'Open Orbit to plan your day.', url: url };
+}
+/* Outlook meetings: Hilton doesn't allow apps to connect to Outlook, so a Shortcut on the person's iPhone
+   reads the meetings the phone already has and sends them here with a personal key. Only that person sees them. */
+var JOIN_RE = /https:\/\/[^\s<>"')\]]*(?:teams\.microsoft\.com\/l\/meetup-join|teams\.live\.com\/meet|zoom\.us\/[jw]\/|meet\.google\.com\/|webex\.com\/)[^\s<>"')\]]*/i;
+function calKey_() { return (typeof Utilities !== 'undefined' ? Utilities.getUuid() : (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : uid('m') + uid('m'))).replace(/-/g, ''); }
+function calFeed_(DB, u) { return DB.find('calfeeds', function (x) { return x.userId === u.id; }); }
+function calOut_(f, withKey) { var o = { mode: f.mode || 'titles', syncedAt: f.syncedAt || '', events: listOf(f.events) }; if (withKey) o.key = f.key; return o; }
+function calEvents_(v) {
+  if (Array.isArray(v)) return v.map(function (x) { if (typeof x !== 'string') return x; try { return JSON.parse(x); } catch (e) { return null; } }).filter(Boolean);
+  var s = String(v || ''), out = [], depth = 0, start = -1, inStr = false, esc = false;
+  for (var i = 0; i < s.length; i++) {   // pull every {...} object out of the text, whatever separates them
+    var c = s[i];
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') { if (depth) inStr = true; continue; }
+    if (c === '{') { if (!depth) start = i; depth++; }
+    else if (c === '}' && depth) { depth--; if (!depth) { try { out.push(JSON.parse(s.slice(start, i + 1))); } catch (e) { } } }
+  }
+  return out;
+}
+function calClean_(x, mode) {
+  if (!x || typeof x !== 'object') return null;
+  var g = function () { for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (x[k] != null && x[k] !== '') return x[k]; } return ''; };
+  var st = Date.parse(str(g('s', 'start', 'Start Date'))), en = Date.parse(str(g('e', 'end', 'End Date')));
+  if (isNaN(st)) return null; if (isNaN(en) || en < st) en = st;
+  var loc = str(g('l', 'location', 'Location'), 200), notes = str(g('n', 'notes', 'Notes'), 20000), url = str(g('u', 'url', 'URL'), 2000);
+  var join = ((url + ' ' + loc + ' ' + notes).match(JOIN_RE) || [''])[0].slice(0, 1500);
+  var busy = mode === 'busy';
+  return { t: busy ? 'Busy' : (str(g('t', 'title', 'Title'), 150) || 'Meeting'), s: new Date(st).toISOString(), e: new Date(en).toISOString(),
+    a: /^(1|true|yes)$/i.test(str(g('a', 'allDay', 'Is All Day'))) ? 1 : 0, l: busy ? '' : loc.slice(0, 120), j: join };
+}
+function meetingsOn_(DB, u, today, off) {
+  var f = calFeed_(DB, u); if (!f) return [];
+  return listOf(f.events).filter(function (ev) { return !ev.a && new Date(Date.parse(ev.s) + off * 60000).toISOString().slice(0, 10) === today; })
+    .sort(function (a, b) { return a.s < b.s ? -1 : 1; }).map(function (ev) { return new Date(Date.parse(ev.s) + off * 60000).toISOString().slice(11, 16); });
 }
 /* Handovers: while one is active, the person covering can see and work on the projects and tasks in it. */
 var HO = {};
@@ -575,6 +611,7 @@ var ACTIONS = {
       activity: activity,
       admin: admin ? adminInfo(DB) : null,
       app: appSettings(DB),
+      calendar: (function () { var f = calFeed_(DB, u); return f ? calOut_(f) : null; })(),
       serverTime: nowISO()
     };
   },
@@ -766,7 +803,7 @@ var ACTIONS = {
     if (!s) fail('Not found.');
     var u = DB.get('users', s.userId); if (!u) fail('Not found.');
     var today = new Date(Date.now() + (Number(s.tzOffset) || 0) * 60000).toISOString().slice(0, 10);
-    return dailySummary(DB, u, today);
+    return dailySummary(DB, u, today, s.tzOffset);
   },
   testPush: function (DB, r) {
     var u = auth(DB, r.token);
@@ -775,6 +812,37 @@ var ACTIONS = {
     subs.forEach(function (x) { if (pushHook('send', x)) sent++; else DB.remove('pushsubs', x.id); });
     if (!sent) fail('No device is set up for notifications yet.');
     return { sent: sent };
+  },
+
+  /* ---------- Outlook meetings from the person's iPhone ---------- */
+  calLink: function (DB, r) {
+    var u = auth(DB, r.token), f = calFeed_(DB, u);
+    if (!f) { f = { id: uid('c'), userId: u.id, key: calKey_(), mode: 'titles', events: [], syncedAt: '', createdAt: nowISO() }; DB.insert('calfeeds', f); }
+    var patch = {}, any = false;
+    if (r.reset) { patch.key = calKey_(); any = true; }
+    if (r.mode === 'titles' || r.mode === 'busy') { patch.mode = r.mode; any = true;
+      if (r.mode === 'busy') patch.events = listOf(f.events).map(function (ev) { return { t: 'Busy', s: ev.s, e: ev.e, a: ev.a, l: '', j: ev.j }; }); }
+    if (any) { DB.update('calfeeds', f.id, patch); f = DB.get('calfeeds', f.id); }
+    return calOut_(f, true);
+  },
+  calUnlink: function (DB, r) {
+    var u = auth(DB, r.token), f = calFeed_(DB, u);
+    if (f) DB.remove('calfeeds', f.id);
+    return { ok: true };
+  },
+  /* Called by the iPhone Shortcut (no sign-in there, only the personal key). */
+  calPush: function (DB, r) {
+    var key = str(r.key, 100), f = key ? DB.find('calfeeds', function (x) { return x.key === key; }) : null;
+    if (!f) fail('This calendar key isn’t recognised. Copy it again from Orbit → Settings → Outlook Calendar.');
+    var now = Date.now(), out = [], seen = {};
+    var add = function (ev) { var k = ev.s + '|' + ev.t; if (!ev || seen[k]) return; seen[k] = 1; out.push(ev); };
+    calEvents_(r.events).forEach(function (x) { var ev = calClean_(x, f.mode); if (ev) add(ev); });
+    // the Shortcut only finds meetings that haven't started yet, so keep the ones from earlier today
+    listOf(f.events).forEach(function (ev) { var st = Date.parse(ev.s); if (st < now && st > now - 86400000) add(ev); });
+    out = out.filter(function (ev) { return Date.parse(ev.e) > now - 86400000 && Date.parse(ev.s) < now + 15 * 86400000; })
+      .sort(function (a, b) { return a.s < b.s ? -1 : 1; }).slice(0, 150);
+    DB.update('calfeeds', f.id, { events: out, syncedAt: nowISO() });
+    return { ok: true, meetings: out.length };
   },
 
   /* ---------- handovers (someone leaving or going on leave) ---------- */
