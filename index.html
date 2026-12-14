@@ -394,7 +394,7 @@ button.person:active{background:var(--fill-4)}
 .cmt.pending{opacity:.55}
 
 .mt-row{gap:12px;min-height:56px}
-.mt-row .mt-time{display:flex;flex-direction:column;align-items:flex-end;width:48px;flex:none;font-size:15px;line-height:1.2;padding-right:12px;border-right:3px solid var(--accent);align-self:stretch;justify-content:center}
+.mt-row .mt-time{display:flex;flex-direction:column;align-items:flex-start;width:58px;flex:none;font-size:15px;line-height:1.25;padding-right:10px;box-sizing:border-box;border-right:3px solid var(--accent);align-self:stretch;justify-content:center}
 .mt-row .mt-time b{font-weight:600;letter-spacing:-.2px}
 .mt-row .mt-time small{font-size:12.5px;color:var(--text-2)}
 .mt-row .lbl{min-width:0}
@@ -1326,9 +1326,10 @@ function calClean_(x, mode) {
   if (isNaN(st)) return null; if (isNaN(en) || en < st) en = st;
   var loc = str(g('l', 'location', 'Location'), 200), notes = str(g('n', 'notes', 'Notes'), 20000), url = str(g('u', 'url', 'URL'), 2000);
   var join = ((url + ' ' + loc + ' ' + notes).match(JOIN_RE) || [''])[0].slice(0, 1500);
-  var busy = mode === 'busy';
+  var busy = mode === 'busy', org = str(g('o', 'organizer', 'Organizer'), 200).replace(/^mailto:/i, '').replace(/\s*<[^>]*>\s*$/, '').replace(/^"(.*)"$/, '$1').trim();
+  if (/^[^\s@]+@[^\s@]+$/.test(org)) org = org.split('@')[0].replace(/[._]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
   return { t: busy ? 'Busy' : (str(g('t', 'title', 'Title'), 150) || 'Meeting'), s: new Date(st).toISOString(), e: new Date(en).toISOString(),
-    a: /^(1|true|yes)$/i.test(str(g('a', 'allDay', 'Is All Day'))) ? 1 : 0, l: busy ? '' : loc.slice(0, 120), j: join };
+    a: /^(1|true|yes)$/i.test(str(g('a', 'allDay', 'Is All Day'))) ? 1 : 0, l: busy ? '' : loc.slice(0, 120), o: busy ? '' : org.slice(0, 80), j: join };
 }
 function meetingsOn_(DB, u, today, off) {
   var f = calFeed_(DB, u); if (!f) return [];
@@ -1687,7 +1688,7 @@ var ACTIONS = {
     var patch = {}, any = false;
     if (r.reset) { patch.key = calKey_(); any = true; }
     if (r.mode === 'titles' || r.mode === 'busy') { patch.mode = r.mode; any = true;
-      if (r.mode === 'busy') patch.events = listOf(f.events).map(function (ev) { return { t: 'Busy', s: ev.s, e: ev.e, a: ev.a, l: '', j: ev.j }; }); }
+      if (r.mode === 'busy') patch.events = listOf(f.events).map(function (ev) { return { t: 'Busy', s: ev.s, e: ev.e, a: ev.a, l: '', o: '', j: ev.j }; }); }
     if (any) { DB.update('calfeeds', f.id, patch); f = DB.get('calfeeds', f.id); }
     return calOut_(f, true);
   },
@@ -3562,6 +3563,7 @@ function settingsHtml() {
 
 /* ---------------- Outlook meetings (sent from the person's iPhone by a Shortcut) ---------------- */
 const agoTxt = iso => { const a = ago(iso); return a === 'now' ? 'just now' : /^\d+[mhd]$/.test(a) ? a + ' ago' : 'on ' + a; };
+const durTxt = ms => { const m = Math.round(ms / 60000); if (m <= 0) return ''; const h = Math.floor(m / 60), r = m % 60; return h ? h + 'h' + (r ? ' ' + r + 'm' : '') : r + 'm'; };
 const hm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 function meetingsHtml() {
   const c = D().calendar; if (!c || !(c.events || []).length) return '';
@@ -3574,8 +3576,8 @@ function meetingsHtml() {
   const today = label.startsWith('Today');
   const rows = list.map(e => {
     const live = !e.a && e.st <= now && e.en > now, past = today && !e.a && e.en <= now;
-    return `<div class="li mt-row ${past ? 'past' : ''} ${live ? 'live' : ''}"><div class="mt-time tnum">${e.a ? '<b class="ad">All day</b>' : `<b>${hm(e.st)}</b><small>${hm(e.en)}</small>`}</div>
-      <span class="lbl">${esc(e.t)}${e.l ? `<div class="sub">${esc(e.l)}</div>` : ''}</span>
+    return `<div class="li mt-row ${past ? 'past' : ''} ${live ? 'live' : ''}"><div class="mt-time tnum">${e.a ? '<b class="ad">All day</b>' : `<b>${hm(e.st)}</b><small>${durTxt(e.en - e.st)}</small>`}</div>
+      <span class="lbl">${esc(e.t)}${e.o || (e.l && !(/^microsoft teams meeting$/i.test(e.l) && e.j)) ? `<div class="sub">${[e.o, /^microsoft teams meeting$/i.test(e.l || '') && e.j ? '' : e.l].filter(Boolean).map(esc).join(' · ')}</div>` : ''}</span>
       ${live ? '<span class="chip mt-now">Now</span>' : ''}${e.j && !past ? `<a class="btn sm ${live ? 'primary' : 'gray'} mt-join" href="${esc(e.j)}" target="_blank" rel="noopener noreferrer">${ic('video', 's')}<span>Join</span></a>` : ''}</div>`;
   }).join('');
   return `<div class="section-title">${label} <span class="n tnum">${list.length}</span><span class="sp"></span><button class="link mt-upd" data-act="go" data-v="calsetup">Updated ${esc(agoTxt(c.syncedAt))}</button></div><div class="menu mt-list">${rows}</div>`;
@@ -3619,8 +3621,8 @@ function calSetupHtml() {
       ${step(1, `Open the ${k('Shortcuts')} app, tap ${k('+')} and name it ${k('Orbit Meetings')}.`)}
       ${step(2, `Add ${k('Find Calendar Events')}. Tap ${k('Add Filter')}: ${v('Calendar')} ${v('is')} your Hilton calendar. Add another filter: ${v('Start Date')} ${v('is in the next')} ${v('7 days')}.`)}
       ${step(3, `Add ${k('Repeat with Each')}. It repeats over the Calendar Events.`)}
-      ${step(4, `Inside the repeat, add ${k('Dictionary')} and add 7 ${k('Text')} items. Type the key on the left; for the value tap ${k('Repeat Item')} and choose the detail:
-        <div class="kv-tbl">${[['t', 'Title'], ['s', 'Start Date → tap it, Date Format: ISO 8601, Include Time on'], ['e', 'End Date → same: ISO 8601, Include Time on'], ['l', 'Location'], ['n', 'Notes (only used to find the Teams link)'], ['a', 'Is All Day'], ['u', 'URL']].map(([a, b]) => `<span class="vtok">${a}</span><span>${b}</span>`).join('')}</div>`)}
+      ${step(4, `Inside the repeat, add ${k('Dictionary')} and add 8 ${k('Text')} items. Type the key on the left; for the value tap ${k('Repeat Item')} and choose the detail:
+        <div class="kv-tbl">${[['t', 'Title'], ['s', 'Start Date → tap it, Date Format: ISO 8601, Include Time on'], ['e', 'End Date → same: ISO 8601, Include Time on'], ['l', 'Location'], ['n', 'Notes (only used to find the Teams link)'], ['o', 'Organizer'], ['a', 'Is All Day'], ['u', 'URL']].map(([a, b]) => `<span class="vtok">${a}</span><span>${b}</span>`).join('')}</div>`)}
       ${step(5, `Below ${k('End Repeat')}, add ${k('Get Contents of URL')}. Paste the ${k('Orbit address')}. Tap ${k('›')} to show more: Method ${v('POST')}, Request Body ${v('JSON')}, then add 3 ${k('Text')} fields:
         <div class="kv-tbl"><span class="vtok">action</span><span>calPush</span><span class="vtok">key</span><span>your personal key</span><span class="vtok">events</span><span>tap and choose the ${k('Repeat Results')} variable</span></div>`)}
       ${step(6, `Tap ${k('▶')} to run it. Come back here: “Working” means Orbit has your meetings.`)}
