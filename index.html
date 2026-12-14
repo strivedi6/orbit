@@ -408,6 +408,7 @@ button.person:active{background:var(--fill-4)}
 .mt-head{display:flex;align-items:baseline;gap:12px;white-space:nowrap}
 .mt-head>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .mt-head .mt-upd{flex:none}
+.mt-head>span>.n{margin-left:4px}
 .section-title .mt-upd{font-size:13px;font-weight:400;color:var(--text-2);margin-left:auto}
 .mt-row .mt-time b.ad{font-size:13px;white-space:nowrap}
 @media (max-width:700px){.mt-now{display:none}}
@@ -3281,7 +3282,7 @@ function myTasksHtml() {
       return `<div class="section-title" ${name === 'Overdue' ? 'style="color:var(--red)"' : ''}>${name} <span class="n tnum">${list.length}</span></div><div class="menu">${list.map(t => taskRow(t, { showProject: true, showStatus: true, pend, expand: true })).join('')}</div>`;
     }).join('');
     const mts = f !== 'overdue' && S.myWho === 'all' && S.myProj === 'all' ? meetingsOnDay(todayStr()) : [];
-    if (mts.length) body = `<div class="section-title mt-head"><span>Meetings Today</span></div><div class="menu mt-list">${meetingRows(mts, true)}</div>` + body;
+    if (mts.length) body = `<div class="section-title mt-head"><span>Meetings Today <span class="n tnum">${mts.length}</span></span></div><div class="menu mt-list">${meetingRows(mts, true)}</div>` + body;
     if (!body) body = `<div class="menu" style="margin-top:14px">${emptyState('done', 'green', f === 'open' ? 'You’re all caught up' : 'Nothing here', f === 'open' ? 'No open tasks are assigned to you.' : 'No tasks match this filter.')}</div>`;
     else body = `<div class="tw-out">${body}</div>`;
   }
@@ -3628,7 +3629,7 @@ function meetingsHtml() {
   let label = 'Today’s Meetings', list = meetingsOnDay(todayStr());
   if (!list.some(e => e.en > now)) { const l2 = meetingsOnDay(isoDay(tm)); if (l2.length) { label = 'Tomorrow’s Meetings'; list = l2; } }
   if (!list.length) return '';
-  return `<div class="section-title mt-head"><span>${label}</span>${c && c.syncedAt ? `<button class="link mt-upd" data-act="go" data-v="calsetup">Updated ${esc(agoTxt(c.syncedAt))}</button>` : ''}</div><div class="menu mt-list">${meetingRows(list, label.startsWith('Today'))}</div>`;
+  return `<div class="section-title mt-head"><span>${label} <span class="n tnum">${list.length}</span></span>${c && c.syncedAt ? `<button class="link mt-upd" data-act="go" data-v="calsetup">Updated ${esc(agoTxt(c.syncedAt))}</button>` : ''}</div><div class="menu mt-list">${meetingRows(list, label.startsWith('Today'))}</div>`;
 }
 /* New or edit an Orbit meeting. Everyone invited sees it in their Today’s Meetings. */
 function meetingDialog(m) {
