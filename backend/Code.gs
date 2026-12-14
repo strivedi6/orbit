@@ -246,9 +246,10 @@ var TABLES = {
   settings:   ['id','value','updatedAt'],
   handovers:  ['id','teamId','fromId','toId','title','startDate','endDate','notes','projects','tasks','status','ackAt','createdAt','updatedAt'],
   pushsubs:   ['id','userId','endpoint','key','hour','tzOffset','device','lastSent','createdAt'],
-  calfeeds:   ['id','userId','key','mode','events','syncedAt','createdAt']
+  calfeeds:   ['id','userId','key','mode','events','syncedAt','createdAt','diag'],
+  meetings:   ['id','teamId','by','title','start','end','loc','link','people','createdAt','updatedAt']
 };
-var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1 };
+var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1, people: 1 };
 var REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅', '🙏', '🔥'];
 var DEFAULT_STAGES = [
   { id: 'todo', name: 'To Do', color: 'gray' }, { id: 'doing', name: 'In Progress', color: 'blue' },
@@ -466,8 +467,8 @@ function calClean_(x, mode) {
     a: /^(1|true|yes)$/i.test(str(g('a', 'allDay', 'Is All Day'))) ? 1 : 0, l: busy ? '' : loc.slice(0, 120), o: busy ? '' : org.slice(0, 80), j: join };
 }
 function meetingsOn_(DB, u, today, off) {
-  var f = calFeed_(DB, u); if (!f) return [];
-  return listOf(f.events).filter(function (ev) { return !ev.a && new Date(Date.parse(ev.s) + off * 60000).toISOString().slice(0, 10) === today; })
+  var f = calFeed_(DB, u), mine = DB.all('meetings').filter(function (m) { return m.by === u.id || listOf(m.people).indexOf(u.id) >= 0; }).map(function (m) { return { s: m.start, a: 0 }; });
+  return listOf(f ? f.events : []).concat(mine).filter(function (ev) { return !ev.a && new Date(Date.parse(ev.s) + off * 60000).toISOString().slice(0, 10) === today; })
     .sort(function (a, b) { return a.s < b.s ? -1 : 1; }).map(function (ev) { return new Date(Date.parse(ev.s) + off * 60000).toISOString().slice(11, 16); });
 }
 /* Handovers: while one is active, the person covering can see and work on the projects and tasks in it. */
@@ -613,6 +614,7 @@ var ACTIONS = {
       admin: admin ? adminInfo(DB) : null,
       app: appSettings(DB),
       calendar: (function () { var f = calFeed_(DB, u); return f ? calOut_(f) : null; })(),
+      meetings: DB.all('meetings').filter(function (m) { return (m.by === u.id || listOf(m.people).indexOf(u.id) >= 0) && Date.parse(m.end || m.start) > Date.now() - 2 * 86400000; }),
       serverTime: nowISO()
     };
   },
@@ -815,6 +817,31 @@ var ACTIONS = {
     return { sent: sent };
   },
 
+  /* ---------- meetings made in Orbit (the people invited see them too) ---------- */
+  saveMeeting: function (DB, r) {
+    var u = auth(DB, r.token), m = r.meeting || {}, ex = m.id ? DB.get('meetings', m.id) : null;
+    if (ex && ex.by !== u.id && !isAdmin(u)) fail('Only the person who set up this meeting can change it.');
+    var st = Date.parse(m.start), en = Date.parse(m.end);
+    if (!str(m.title)) fail('Give the meeting a name.');
+    if (isNaN(st)) fail('Choose when the meeting starts.');
+    if (isNaN(en) || en <= st) en = st + 3600000;
+    var people = listOf(m.people).filter(function (id, i, a) { var x = DB.get('users', id); return a.indexOf(id) === i && x && x.status === 'active' && id !== (ex ? ex.by : u.id); });
+    var link = str(m.link, 1500); if (link && !/^https?:\/\//i.test(link)) link = '';
+    var f = { title: str(m.title, 150), start: new Date(st).toISOString(), end: new Date(en).toISOString(), loc: str(m.loc, 150), link: link, people: people, updatedAt: nowISO() };
+    var before = ex ? listOf(ex.people) : [], added = people.filter(function (id) { return before.indexOf(id) < 0; });
+    if (ex) DB.update('meetings', ex.id, f);
+    else { ex = Object.assign({ id: cleanId(m.id, 'g'), teamId: u.teamId, by: u.id, createdAt: nowISO() }, f); DB.insert('meetings', ex); }
+    if (added.length) log(DB, u, u.teamId, 'meeting', ex.id, 'invited you to “' + f.title + '”', added);
+    return DB.get('meetings', ex.id);
+  },
+  deleteMeeting: function (DB, r) {
+    var u = auth(DB, r.token), m = DB.get('meetings', str(r.id));
+    if (!m) return { ok: true };
+    if (m.by !== u.id && !isAdmin(u)) fail('Only the person who set up this meeting can delete it.');
+    DB.remove('meetings', m.id);
+    return { ok: true };
+  },
+
   /* ---------- Outlook meetings from the person's iPhone ---------- */
   calLink: function (DB, r) {
     var u = auth(DB, r.token), f = calFeed_(DB, u);
@@ -835,14 +862,15 @@ var ACTIONS = {
   calPush: function (DB, r) {
     var key = str(r.key, 100), f = key ? DB.find('calfeeds', function (x) { return x.key === key; }) : null;
     if (!f) fail('This calendar key isn’t recognised. Copy it again from Orbit → Settings → Outlook Calendar.');
-    var now = Date.now(), out = [], seen = {};
-    var add = function (ev) { var k = ev.s + '|' + ev.t; if (!ev || seen[k]) return; seen[k] = 1; out.push(ev); };
-    calEvents_(r.events).forEach(function (x) { var ev = calClean_(x, f.mode); if (ev) add(ev); });
-    // the Shortcut only finds meetings that haven't started yet, so keep the ones from earlier today
-    listOf(f.events).forEach(function (ev) { var st = Date.parse(ev.s); if (st < now && st > now - 86400000) add(ev); });
+    var now = Date.now(), out = [], seen = {}, slot = {}, raw = calEvents_(r.events), diag = { n: raw.length, at: nowISO() };
+    ['t', 's', 'e', 'l', 'n', 'o', 'a', 'u'].forEach(function (k) { diag[k] = raw.filter(function (x) { return x && x[k] != null && String(x[k]).trim() !== ''; }).length; });
+    raw.forEach(function (x) { var ev = calClean_(x, f.mode); if (!ev) return; var k = ev.s + '|' + ev.e + '|' + ev.t; if (seen[k]) return; seen[k] = 1; slot[ev.s + '|' + ev.e] = 1; out.push(ev); });
+    // the Shortcut only finds meetings that haven't ended, so keep the earlier ones from today,
+    // unless the new list already has a meeting in the same slot (no doubles, e.g. an old "Busy" copy)
+    listOf(f.events).forEach(function (ev) { var st = Date.parse(ev.e || ev.s); if (st < now && st > now - 86400000 && !slot[ev.s + '|' + ev.e]) { slot[ev.s + '|' + ev.e] = 1; out.push(ev); } });
     out = out.filter(function (ev) { return Date.parse(ev.e) > now - 86400000 && Date.parse(ev.s) < now + 15 * 86400000; })
       .sort(function (a, b) { return a.s < b.s ? -1 : 1; }).slice(0, 150);
-    DB.update('calfeeds', f.id, { events: out, syncedAt: nowISO() });
+    DB.update('calfeeds', f.id, { events: out, syncedAt: nowISO(), diag: JSON.stringify(diag) });
     return { ok: true, meetings: out.length };
   },
 

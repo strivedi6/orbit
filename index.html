@@ -403,6 +403,9 @@ button.person:active{background:var(--fill-4)}
 .mt-row.live .mt-time{border-color:var(--green)}
 .mt-now{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
 .mt-join{text-decoration:none;flex:none}
+.mt-row.orb{cursor:pointer}
+.mt-row.orb .mt-time{border-color:var(--orange)}
+.section-title .mt-ic{width:28px;height:28px;margin-left:6px}
 .section-title .mt-upd{font-size:13px;font-weight:400;color:var(--text-2);margin-left:auto}
 .mt-row .mt-time b.ad{font-size:13px;white-space:nowrap}
 @media (max-width:700px){.mt-now{display:none}}
@@ -1112,9 +1115,10 @@ var TABLES = {
   settings:   ['id','value','updatedAt'],
   handovers:  ['id','teamId','fromId','toId','title','startDate','endDate','notes','projects','tasks','status','ackAt','createdAt','updatedAt'],
   pushsubs:   ['id','userId','endpoint','key','hour','tzOffset','device','lastSent','createdAt'],
-  calfeeds:   ['id','userId','key','mode','events','syncedAt','createdAt']
+  calfeeds:   ['id','userId','key','mode','events','syncedAt','createdAt','diag'],
+  meetings:   ['id','teamId','by','title','start','end','loc','link','people','createdAt','updatedAt']
 };
-var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1 };
+var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1, people: 1 };
 var REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅', '🙏', '🔥'];
 var DEFAULT_STAGES = [
   { id: 'todo', name: 'To Do', color: 'gray' }, { id: 'doing', name: 'In Progress', color: 'blue' },
@@ -1332,8 +1336,8 @@ function calClean_(x, mode) {
     a: /^(1|true|yes)$/i.test(str(g('a', 'allDay', 'Is All Day'))) ? 1 : 0, l: busy ? '' : loc.slice(0, 120), o: busy ? '' : org.slice(0, 80), j: join };
 }
 function meetingsOn_(DB, u, today, off) {
-  var f = calFeed_(DB, u); if (!f) return [];
-  return listOf(f.events).filter(function (ev) { return !ev.a && new Date(Date.parse(ev.s) + off * 60000).toISOString().slice(0, 10) === today; })
+  var f = calFeed_(DB, u), mine = DB.all('meetings').filter(function (m) { return m.by === u.id || listOf(m.people).indexOf(u.id) >= 0; }).map(function (m) { return { s: m.start, a: 0 }; });
+  return listOf(f ? f.events : []).concat(mine).filter(function (ev) { return !ev.a && new Date(Date.parse(ev.s) + off * 60000).toISOString().slice(0, 10) === today; })
     .sort(function (a, b) { return a.s < b.s ? -1 : 1; }).map(function (ev) { return new Date(Date.parse(ev.s) + off * 60000).toISOString().slice(11, 16); });
 }
 /* Handovers: while one is active, the person covering can see and work on the projects and tasks in it. */
@@ -1479,6 +1483,7 @@ var ACTIONS = {
       admin: admin ? adminInfo(DB) : null,
       app: appSettings(DB),
       calendar: (function () { var f = calFeed_(DB, u); return f ? calOut_(f) : null; })(),
+      meetings: DB.all('meetings').filter(function (m) { return (m.by === u.id || listOf(m.people).indexOf(u.id) >= 0) && Date.parse(m.end || m.start) > Date.now() - 2 * 86400000; }),
       serverTime: nowISO()
     };
   },
@@ -1681,6 +1686,31 @@ var ACTIONS = {
     return { sent: sent };
   },
 
+  /* ---------- meetings made in Orbit (the people invited see them too) ---------- */
+  saveMeeting: function (DB, r) {
+    var u = auth(DB, r.token), m = r.meeting || {}, ex = m.id ? DB.get('meetings', m.id) : null;
+    if (ex && ex.by !== u.id && !isAdmin(u)) fail('Only the person who set up this meeting can change it.');
+    var st = Date.parse(m.start), en = Date.parse(m.end);
+    if (!str(m.title)) fail('Give the meeting a name.');
+    if (isNaN(st)) fail('Choose when the meeting starts.');
+    if (isNaN(en) || en <= st) en = st + 3600000;
+    var people = listOf(m.people).filter(function (id, i, a) { var x = DB.get('users', id); return a.indexOf(id) === i && x && x.status === 'active' && id !== (ex ? ex.by : u.id); });
+    var link = str(m.link, 1500); if (link && !/^https?:\/\//i.test(link)) link = '';
+    var f = { title: str(m.title, 150), start: new Date(st).toISOString(), end: new Date(en).toISOString(), loc: str(m.loc, 150), link: link, people: people, updatedAt: nowISO() };
+    var before = ex ? listOf(ex.people) : [], added = people.filter(function (id) { return before.indexOf(id) < 0; });
+    if (ex) DB.update('meetings', ex.id, f);
+    else { ex = Object.assign({ id: cleanId(m.id, 'g'), teamId: u.teamId, by: u.id, createdAt: nowISO() }, f); DB.insert('meetings', ex); }
+    if (added.length) log(DB, u, u.teamId, 'meeting', ex.id, 'invited you to “' + f.title + '”', added);
+    return DB.get('meetings', ex.id);
+  },
+  deleteMeeting: function (DB, r) {
+    var u = auth(DB, r.token), m = DB.get('meetings', str(r.id));
+    if (!m) return { ok: true };
+    if (m.by !== u.id && !isAdmin(u)) fail('Only the person who set up this meeting can delete it.');
+    DB.remove('meetings', m.id);
+    return { ok: true };
+  },
+
   /* ---------- Outlook meetings from the person's iPhone ---------- */
   calLink: function (DB, r) {
     var u = auth(DB, r.token), f = calFeed_(DB, u);
@@ -1701,14 +1731,15 @@ var ACTIONS = {
   calPush: function (DB, r) {
     var key = str(r.key, 100), f = key ? DB.find('calfeeds', function (x) { return x.key === key; }) : null;
     if (!f) fail('This calendar key isn’t recognised. Copy it again from Orbit → Settings → Outlook Calendar.');
-    var now = Date.now(), out = [], seen = {};
-    var add = function (ev) { var k = ev.s + '|' + ev.t; if (!ev || seen[k]) return; seen[k] = 1; out.push(ev); };
-    calEvents_(r.events).forEach(function (x) { var ev = calClean_(x, f.mode); if (ev) add(ev); });
-    // the Shortcut only finds meetings that haven't started yet, so keep the ones from earlier today
-    listOf(f.events).forEach(function (ev) { var st = Date.parse(ev.s); if (st < now && st > now - 86400000) add(ev); });
+    var now = Date.now(), out = [], seen = {}, slot = {}, raw = calEvents_(r.events), diag = { n: raw.length, at: nowISO() };
+    ['t', 's', 'e', 'l', 'n', 'o', 'a', 'u'].forEach(function (k) { diag[k] = raw.filter(function (x) { return x && x[k] != null && String(x[k]).trim() !== ''; }).length; });
+    raw.forEach(function (x) { var ev = calClean_(x, f.mode); if (!ev) return; var k = ev.s + '|' + ev.e + '|' + ev.t; if (seen[k]) return; seen[k] = 1; slot[ev.s + '|' + ev.e] = 1; out.push(ev); });
+    // the Shortcut only finds meetings that haven't ended, so keep the earlier ones from today,
+    // unless the new list already has a meeting in the same slot (no doubles, e.g. an old "Busy" copy)
+    listOf(f.events).forEach(function (ev) { var st = Date.parse(ev.e || ev.s); if (st < now && st > now - 86400000 && !slot[ev.s + '|' + ev.e]) { slot[ev.s + '|' + ev.e] = 1; out.push(ev); } });
     out = out.filter(function (ev) { return Date.parse(ev.e) > now - 86400000 && Date.parse(ev.s) < now + 15 * 86400000; })
       .sort(function (a, b) { return a.s < b.s ? -1 : 1; }).slice(0, 150);
-    DB.update('calfeeds', f.id, { events: out, syncedAt: nowISO() });
+    DB.update('calfeeds', f.id, { events: out, syncedAt: nowISO(), diag: JSON.stringify(diag) });
     return { ok: true, meetings: out.length };
   },
 
@@ -3247,6 +3278,8 @@ function myTasksHtml() {
       const list = open.filter(fn); if (!list.length) return '';
       return `<div class="section-title" ${name === 'Overdue' ? 'style="color:var(--red)"' : ''}>${name} <span class="n tnum">${list.length}</span></div><div class="menu">${list.map(t => taskRow(t, { showProject: true, showStatus: true, pend, expand: true })).join('')}</div>`;
     }).join('');
+    const mts = f !== 'overdue' && S.myWho === 'all' && S.myProj === 'all' ? meetingsOnDay(todayStr()) : [];
+    if (mts.length) body = `<div class="section-title">Meetings Today <span class="n tnum">${mts.length}</span><span class="sp"></span><button class="circle sm mt-ic" data-act="newMeeting" aria-label="New meeting">${ic('plus', 's')}</button></div><div class="menu mt-list">${meetingRows(mts, true)}</div>` + body;
     if (!body) body = `<div class="menu" style="margin-top:14px">${emptyState('done', 'green', f === 'open' ? 'You’re all caught up' : 'Nothing here', f === 'open' ? 'No open tasks are assigned to you.' : 'No tasks match this filter.')}</div>`;
     else body = `<div class="tw-out">${body}</div>`;
   }
@@ -3565,23 +3598,85 @@ function settingsHtml() {
 const agoTxt = iso => { const a = ago(iso); return a === 'now' ? 'just now' : /^\d+[mhd]$/.test(a) ? a + ' ago' : 'on ' + a; };
 const durTxt = ms => { const m = Math.round(ms / 60000); if (m <= 0) return ''; const h = Math.floor(m / 60), r = m % 60; return h ? h + 'h' + (r ? ' ' + r + 'm' : '') : r + 'm'; };
 const hm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
-function meetingsHtml() {
-  const c = D().calendar; if (!c || !(c.events || []).length) return '';
-  const now = Date.now(), evs = c.events.map(e => Object.assign({}, e, { st: Date.parse(e.s), en: Date.parse(e.e || e.s) })), dayOf = t => isoDay(new Date(t));
-  const tm = new Date(); tm.setDate(tm.getDate() + 1);
-  let label = 'Today’s Meetings', list = evs.filter(e => dayOf(e.st) === todayStr());
-  if (!list.some(e => e.en > now)) { const l2 = evs.filter(e => dayOf(e.st) === isoDay(tm)); if (l2.length) { label = 'Tomorrow’s Meetings'; list = l2; } }
-  if (!list.length) return '';
-  list.sort((a, b) => (b.a - a.a) || a.st - b.st);
-  const today = label.startsWith('Today');
-  const rows = list.map(e => {
-    const live = !e.a && e.st <= now && e.en > now, past = today && !e.a && e.en <= now;
-    return `<div class="li mt-row ${past ? 'past' : ''} ${live ? 'live' : ''}"><div class="mt-time tnum">${e.a ? '<b class="ad">All day</b>' : `<b>${hm(e.st)}</b><small>${durTxt(e.en - e.st)}</small>`}</div>
-      <span class="lbl">${esc(e.t)}${e.o || (e.l && !(/^microsoft teams meeting$/i.test(e.l) && e.j)) ? `<div class="sub">${[e.o, /^microsoft teams meeting$/i.test(e.l || '') && e.j ? '' : e.l].filter(Boolean).map(esc).join(' · ')}</div>` : ''}</span>
-      ${live ? '<span class="chip mt-now">Now</span>' : ''}${e.j && !past ? `<a class="btn sm ${live ? 'primary' : 'gray'} mt-join" href="${esc(e.j)}" target="_blank" rel="noopener noreferrer">${ic('video', 's')}<span>Join</span></a>` : ''}</div>`;
-  }).join('');
-  return `<div class="section-title">${label} <span class="n tnum">${list.length}</span><span class="sp"></span><button class="link mt-upd" data-act="go" data-v="calsetup">Updated ${esc(agoTxt(c.syncedAt))}</button></div><div class="menu mt-list">${rows}</div>`;
+/* All meetings for me: the ones my iPhone sends from Outlook plus the ones made in Orbit, without doubles. */
+function allMeetings() {
+  const c = D().calendar, mine = (D().meetings || []).map(m => ({ t: m.title, s: m.start, e: m.end, a: 0, l: m.loc, j: m.link, o: m.by === me().id ? '' : ((userById(m.by) || {}).name || ''), id: m.id, orbit: 1, by: m.by, people: m.people || [] }));
+  const key = e => e.s + '|' + e.e, slots = {}, titled = {};
+  const cal = ((c && c.events) || []).filter(e => { if (e.t !== 'Busy') titled[key(e)] = 1; return true; })
+    .filter(e => !(e.t === 'Busy' && titled[key(e)]))
+    .filter(e => !mine.some(m => m.s === e.s && m.t.trim().toLowerCase() === String(e.t).trim().toLowerCase()))
+    .filter(e => { const k = key(e) + '|' + e.t; if (slots[k]) return false; slots[k] = 1; return true; });
+  return mine.concat(cal).map(e => Object.assign({}, e, { st: Date.parse(e.s), en: Date.parse(e.e || e.s) }));
 }
+function meetingsOnDay(ds) { return allMeetings().filter(e => isoDay(new Date(e.st)) === ds).sort((a, b) => (b.a - a.a) || a.st - b.st); }
+function meetingRows(list, today) {
+  const now = Date.now();
+  return list.map(e => {
+    const live = !e.a && e.st <= now && e.en > now, past = today && !e.a && e.en <= now;
+    const loc = /^microsoft teams meeting$/i.test(e.l || '') && e.j ? '' : e.l;
+    const sub = [e.o, loc].filter(Boolean).map(esc).join(' · ') + (e.orbit && e.people.length ? (e.o || loc ? ' · ' : '') + e.people.length + (e.people.length === 1 ? ' person' : ' people') : '');
+    return `<div class="li mt-row ${past ? 'past' : ''} ${live ? 'live' : ''} ${e.orbit ? 'orb' : ''}" ${e.orbit ? `data-act="openMeeting" data-id="${e.id}" role="button" tabindex="0"` : ''}><div class="mt-time tnum">${e.a ? '<b class="ad">All day</b>' : `<b>${hm(e.st)}</b><small>${durTxt(e.en - e.st)}</small>`}</div>
+      <span class="lbl">${esc(e.t)}${sub ? `<div class="sub">${sub}</div>` : ''}</span>
+      ${live ? '<span class="chip mt-now">Now</span>' : ''}${e.j && !past ? `<a class="btn sm ${live ? 'primary' : 'gray'} mt-join" data-act="none" href="${esc(e.j)}" target="_blank" rel="noopener noreferrer">${ic('video', 's')}<span>Join</span></a>` : ''}</div>`;
+  }).join('');
+}
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+function meetingsHtml() {
+  const c = D().calendar, now = Date.now(), tm = new Date(); tm.setDate(tm.getDate() + 1);
+  let label = 'Today’s Meetings', list = meetingsOnDay(todayStr());
+  if (!list.some(e => e.en > now)) { const l2 = meetingsOnDay(isoDay(tm)); if (l2.length) { label = 'Tomorrow’s Meetings'; list = l2; } }
+  if (!list.length) return '';
+  return `<div class="section-title">${label} <span class="n tnum">${list.length}</span><span class="sp"></span>
+    ${c && c.syncedAt ? `<button class="link mt-upd" data-act="go" data-v="calsetup">Updated ${esc(agoTxt(c.syncedAt))}</button>` : ''}
+    ${c && isIOS() ? `<button class="circle sm mt-ic" data-act="calRun" aria-label="Update from Outlook now">${ic('up', 's')}</button>` : ''}
+    <button class="circle sm mt-ic" data-act="newMeeting" aria-label="New meeting">${ic('plus', 's')}</button></div><div class="menu mt-list">${meetingRows(list, label.startsWith('Today'))}</div>`;
+}
+/* New or edit an Orbit meeting. Everyone invited sees it in their Today’s Meetings. */
+function meetingDialog(m) {
+  const isNew = !m, my = me(), owner = isNew || m.by === my.id || isAdminU();
+  if (!owner) {
+    const st = new Date(m.start), en = new Date(m.end), by = userById(m.by) || {};
+    const who = [by.name].concat((m.people || []).map(id => (userById(id) || {}).name)).filter(Boolean);
+    openDialog({ title: 'Meeting', ok: '', cancel: 'Close', body: `<div class="menu"><div class="li"><span class="lbl" style="font-size:19px;font-weight:600">${esc(m.title)}<div class="sub">${DAYS[st.getDay()]}, ${st.getDate()} ${MON[st.getMonth()]} · ${hm(st)}–${hm(en)}${m.loc ? ' · ' + esc(m.loc) : ''}</div></span></div>
+      <div class="li"><span class="ico" style="background:var(--indigo)">${ic('people')}</span><span class="lbl">${esc(who.join(', '))}<div class="sub">Set up by ${esc(by.name || '')}</div></span></div>
+      ${m.link ? `<div class="li"><span class="ico" style="background:var(--blue)">${ic('video')}</span><span class="lbl sel">${linkText(m.link)}</span></div>` : ''}</div>` });
+    return;
+  }
+  const now = new Date(); now.setMinutes(now.getMinutes() < 30 ? 30 : 60, 0, 0);
+  const st = m ? new Date(m.start) : now, dur = m ? Math.round((Date.parse(m.end) - Date.parse(m.start)) / 60000) : 30;
+  const DUR = [[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 hour'], [90, '1 hour 30'], [120, '2 hours'], [180, '3 hours'], [240, '4 hours'], [480, 'All day (8 h)']];
+  const myTeams = myTeamIds(), sel = new Set(m ? m.people || [] : []);
+  const people = D().users.filter(u => u.id !== my.id && u.status === 'active' && u.role !== 'admin' && (sel.has(u.id) || userTeamsC(u).some(t => myTeams.includes(t)))).sort((a, b) => a.name.localeCompare(b.name));
+  openDialog({ title: isNew ? 'New Meeting' : 'Edit Meeting', ok: isNew ? 'Add' : 'Save', body: `
+    <input class="input" id="mt-title" placeholder="Meeting name" value="${esc(m ? m.title : '')}" autofocus>
+    <div class="menu" style="margin-top:12px">
+      <div class="li"><span class="ico" style="background:var(--red)">${ic('cal')}</span><span class="lbl">Date</span><input type="date" class="date" id="mt-date" value="${isoDay(st)}" aria-label="Date"></div>
+      <div class="li"><span class="ico" style="background:var(--orange)">${ic('clock')}</span><span class="lbl">Starts</span><input type="time" class="date" id="mt-time" value="${hm(st)}" step="300" aria-label="Start time"></div>
+      <div class="li"><span class="ico" style="background:var(--green)">${ic('clock')}</span><span class="lbl">Duration</span><select class="sel" id="mt-dur" aria-label="Duration">${DUR.map(([v, l]) => `<option value="${v}" ${v === dur ? 'selected' : ''}>${l}</option>`).join('')}${DUR.some(d => d[0] === dur) ? '' : `<option value="${dur}" selected>${esc(durTxt(dur * 60000))}</option>`}</select></div></div>
+    <input class="input" id="mt-loc" placeholder="Where, e.g. Fursa A or Lobby" value="${esc(m ? m.loc || '' : '')}" style="margin-top:12px">
+    <input class="input" id="mt-link" placeholder="Teams or Zoom link (optional)" value="${esc(m ? m.link || '' : '')}" inputmode="url" style="margin-top:8px">
+    <div class="section-title">Invite <span class="n" id="mt-pn"></span></div>
+    <div class="menu ho-list">${people.length ? people.map(u => `<label class="li ho-pick"><input type="checkbox" value="${u.id}" ${sel.has(u.id) ? 'checked' : ''}>${av(u, 'sm')}<span class="lbl" style="margin-left:10px">${esc(u.name)}<div class="sub">${esc(u.jobTitle || teamLabel(teamById(u.teamId)) || '')}</div></span></label>`).join('') : '<div class="li"><span class="lbl faint">No one else in your team yet.</span></div>'}</div>
+    <p class="faint" style="font-size:13px;margin:6px 6px 0">The people you invite see it in Today’s Meetings and get a note in Activity. It isn’t added to Outlook.</p>
+    ${isNew ? '' : '<button class="btn sm" id="mt-del" style="margin:18px auto 0;display:flex;color:var(--red)">Delete Meeting</button>'}`,
+    onOpen: root => {
+      const upd = () => { const n = $$('.ho-list input:checked', root).length; $('#mt-pn', root).textContent = n ? n + ' chosen' : ''; };
+      root.addEventListener('change', upd); upd();
+      const del = $('#mt-del', root);
+      if (del) del.addEventListener('click', async () => { closeDialog(); if (!await confirmBox({ title: 'Delete this meeting?', msg: 'It’s removed for everyone invited.', ok: 'Delete', danger: true })) return;
+        try { await run('deleteMeeting', { id: m.id }, 'Meeting deleted'); S.data.meetings = (S.data.meetings || []).filter(x => x.id !== m.id); render({ soft: true }); sync({ force: true }); } catch (e) { } });
+    },
+    onOk: async root => {
+      const title = $('#mt-title', root).value.trim(); if (!title) { toast('Give the meeting a name.', true); return false; }
+      const d = $('#mt-date', root).value, t = $('#mt-time', root).value; if (!d || !t) { toast('Choose the date and time.', true); return false; }
+      const start = new Date(d + 'T' + t), mins = Number($('#mt-dur', root).value) || 30, end = new Date(start.getTime() + mins * 60000);
+      let link = $('#mt-link', root).value.trim(); if (link && !/^https?:\/\//i.test(link)) link = 'https://' + link;
+      const obj = { id: isNew ? uidC('g') : m.id, title, start: start.toISOString(), end: end.toISOString(), loc: $('#mt-loc', root).value.trim(), link, people: $$('.ho-list input:checked', root).map(i => i.value) };
+      const r = await run('saveMeeting', { meeting: obj }, isNew ? 'Meeting added' : 'Meeting saved');
+      S.data.meetings = (S.data.meetings || []).filter(x => x.id !== r.id).concat([r]); render({ soft: true }); sync({ force: true });
+    } });
+}
+
 function calSettingsHtml() {
   const c = D().calendar;
   if (!c) return `<div class="section-title">Outlook Calendar</div><div class="menu">
@@ -4162,6 +4257,9 @@ const ACT = {
   async pushYes() { try { await pushOn(8); toast('Daily summary is on at 8 AM. You can change the time in Settings.'); } catch (e) { store.set('orbit_push', { on: false, hour: 8 }); toast(e.message || 'Couldn’t turn on notifications', true); } render({ soft: true }); },
   pushLater() { store.set('orbit_push', { on: false, hour: 8 }); render({ soft: true }); toast('You can turn it on any time in Settings'); },
   async pushTest() { try { await run('testPush', {}, 'Test sent. It should arrive in a few seconds.'); } catch (e) { } },
+  newMeeting() { meetingDialog(null); },
+  openMeeting(el) { const m = (D().meetings || []).find(x => x.id === el.dataset.id); if (m) meetingDialog(m); },
+  calRun() { S.calRunAt = Date.now(); location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent('Orbit Meetings'); },
   async calConnect() { try { const r = await run('calLink', {}); S.calKey = r.key; S.data.calendar = { mode: r.mode, syncedAt: r.syncedAt, events: r.events }; ACT.go({ dataset: { v: 'calsetup' } }); } catch (e) { } },
   async calMode(el) { try { const r = await run('calLink', { mode: el.dataset.m }, el.dataset.m === 'busy' ? 'Only times are kept now' : 'Meeting titles will show from the next update'); S.calKey = r.key; S.data.calendar = { mode: r.mode, syncedAt: r.syncedAt, events: r.events }; render({ soft: true }); } catch (e) { } },
   async calReset() { if (!await confirmBox({ title: 'Make a new key?', msg: 'The Shortcut stops working until you paste the new key into it.', ok: 'Make New Key' })) return;
@@ -4285,7 +4383,7 @@ const ACT = {
     else openMenu(el, [['all', 'Any Status'], ['active', 'Active'], ['pending', 'Waiting for Approval'], ['locked', 'Locked Out'], ['off', 'Turned Off']].map(([v, l]) => ({ label: l, checked: (S.ppStatus || 'all') === v, onClick: set(v) })));
   },
   fabMenu(el) {
-    openMenu(el, [{ label: 'New Task', icon: ic('mytasks', 's'), onClick: () => ACT.newTask(el) }, { label: 'New Project', icon: ic('folder', 's'), onClick: () => ACT.newProject(el) }, { label: 'New Handover', icon: ic('handover', 's'), onClick: () => handoverDialog(null) }]);
+    openMenu(el, [{ label: 'New Task', icon: ic('mytasks', 's'), onClick: () => ACT.newTask(el) }, { label: 'New Project', icon: ic('folder', 's'), onClick: () => ACT.newProject(el) }, { label: 'New Meeting', icon: ic('video', 's'), onClick: () => meetingDialog(null) }, { label: 'New Handover', icon: ic('handover', 's'), onClick: () => handoverDialog(null) }]);
   },
   shareLink(el) { const h = (D().handovers || []).find(x => x.id === el.dataset.id); shareLink(el.dataset.k, el.dataset.id, h ? h.title : ''); },
   openHandover(el) { nav(() => { S.view = 'handover'; S.hoId = el.dataset.id; }, 'push'); },
@@ -4499,6 +4597,7 @@ const ACT = {
   openActivity(el) {
     const a = D().activity.find(x => x.id === el.dataset.id); if (!a) return;
     if (a.type === 'signup') return nav(() => { S.view = 'team'; S.teamTab = 'requests'; });
+    if (a.type === 'meeting') { const m = (D().meetings || []).find(x => x.id === a.refId); if (m) return meetingDialog(m); }
     if (a.type === 'handover' && (D().handovers || []).some(h => h.id === a.refId)) return nav(() => { S.view = 'handover'; S.hoId = a.refId; }, 'push');
     if (a.type === 'project' && projById(a.refId)) return nav(() => { S.view = 'project'; S.projectId = a.refId; }, 'push');
     if (taskById(a.refId)) { S.taskId = a.refId; render(); return; }
@@ -5708,7 +5807,7 @@ addEventListener('beforeunload', e => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (Outbox.q.length && !Outbox.busy) API.beacon({ action: 'batch', ops: Outbox.q.slice(0, 40) }); }
-  else { if (Session.token && S.data && API.live) { Outbox.flush(); sync({ soft: true }); } checkForUpdate(); }
+  else { if (Session.token && S.data && API.live) { Outbox.flush(); sync({ soft: true }); if (S.calRunAt && Date.now() - S.calRunAt < 180000) { S.calRunAt = 0; [2500, 6000, 12000].forEach(ms => setTimeout(() => sync({ force: true }).then(() => render({ soft: true })).catch(() => { }), ms)); } } checkForUpdate(); }
 });
 /* New app version: when someone comes back to the app and a newer version is online, reload quietly. */
 let lastUpdCheck = 0;
