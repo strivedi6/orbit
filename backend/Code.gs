@@ -129,6 +129,16 @@ var SheetDB = (function () {
       var c = load(t), r = c.rows.filter(function (x) { return x.id === id; })[0]; if (!r) return;
       c.sh.deleteRow(r.__row); delete cache[t];
     },
+    removeMany: function (t, ids) {
+      var set = {}; ids.forEach(function (id) { set[id] = 1; });
+      var c = load(t), rows = c.rows.filter(function (x) { return set[x.id]; }).map(function (x) { return x.__row; }).sort(function (a, b) { return b - a; });
+      for (var i = 0; i < rows.length;) {   // delete runs of neighbouring rows in one go, bottom up
+        var end = rows[i], start = end; i++;
+        while (i < rows.length && rows[i] === start - 1) { start = rows[i]; i++; }
+        c.sh.deleteRows(start, end - start + 1);
+      }
+      delete cache[t];
+    },
     saveFile: function (name, type, b64) {
       var folder = DriveApp.getFolderById(UPLOAD_FOLDER_ID);
       var file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(b64), type, name));
@@ -435,6 +445,26 @@ function dailySummary(DB, u, today, off) {
   var body = parts.join(' · ') + (names.length ? ': ' + names.join(', ') + (n + o > 3 ? '…' : '') : '');
   var url = n + o === 1 ? '#/task/' + (dueToday[0] || overdue[0]).id : n + o ? '#/mytasks' : '#/home';
   return { count: n + o + k, meetings: k, today: n, overdue: o, title: title, body: body || 'Open Orbit to plan your day.', url: url };
+}
+function removeAll_(DB, t, ids) { if (!ids.length) return; if (DB.removeMany) DB.removeMany(t, ids); else ids.forEach(function (id) { DB.remove(t, id); }); }
+/* Delete a team and everything in it: its people (never the main admin), projects, tasks, comments, handovers and meetings. */
+function purgeTeam_(DB, teamId, me) {
+  var ids = function (l) { return l.map(function (x) { return x.id; }); };
+  var gone = {}, users = DB.all('users').filter(function (x) { return x.teamId === teamId; });
+  users.forEach(function (x) { if (x.role === 'admin' || x.id === me.id) DB.update('users', x.id, { teamId: '' }); else gone[x.id] = 1; });
+  var projs = {}; DB.all('projects').forEach(function (x) { if (x.teamId === teamId) projs[x.id] = 1; });
+  var tasks = DB.all('tasks').filter(function (x) { return x.teamId === teamId || projs[x.projectId]; }), tk = {}; tasks.forEach(function (x) { tk[x.id] = 1; });
+  removeAll_(DB, 'comments', ids(DB.all('comments').filter(function (x) { return tk[x.taskId] || gone[x.userId]; })));
+  removeAll_(DB, 'tasks', ids(tasks));
+  removeAll_(DB, 'projects', Object.keys(projs));
+  removeAll_(DB, 'handovers', ids(DB.all('handovers').filter(function (x) { return x.teamId === teamId || gone[x.fromId] || gone[x.toId]; })));
+  removeAll_(DB, 'meetings', ids(DB.all('meetings').filter(function (x) { return x.teamId === teamId || gone[x.by]; })));
+  removeAll_(DB, 'activity', ids(DB.all('activity').filter(function (x) { return x.teamId === teamId || gone[x.userId]; })));
+  ['sessions', 'pushsubs', 'calfeeds'].forEach(function (tb) { removeAll_(DB, tb, ids(DB.all(tb).filter(function (x) { return gone[x.userId]; }))); });
+  removeAll_(DB, 'users', Object.keys(gone));
+  // people who were deleted drop off the tasks and projects that stay
+  DB.all('tasks').forEach(function (x) { var a = listOf(x.assignees); if (a.some(function (id) { return gone[id]; })) DB.update('tasks', x.id, { assignees: a.filter(function (id) { return !gone[id]; }) }); });
+  DB.all('meetings').forEach(function (x) { var a = listOf(x.people); if (a.some(function (id) { return gone[id]; })) DB.update('meetings', x.id, { people: a.filter(function (id) { return !gone[id]; }) }); });
 }
 function moveTeam_(DB, fromId, to) {
   DB.all('users').filter(function (x) { return x.teamId === fromId; }).forEach(function (x) {
@@ -1288,9 +1318,12 @@ var ACTIONS = {
     var to = r.moveTo ? DB.get('teams', str(r.moveTo)) : null;
     var people = DB.all('users').filter(function (x) { return x.teamId === team.id; });
     var busy = people.length || DB.find('projects', function (x) { return x.teamId === team.id; }) || DB.find('tasks', function (x) { return x.teamId === team.id; });
-    if (busy && !to) fail('Choose the team that takes over its people and projects.');
-    if (to && to.id === team.id) fail('Choose a different team.');
-    if (to) moveTeam_(DB, team.id, to);
+    if (r.mode === 'delete') purgeTeam_(DB, team.id, u);
+    else {
+      if (busy && !to) fail('Choose the team that takes over its people and projects.');
+      if (to && to.id === team.id) fail('Choose a different team.');
+      if (to) moveTeam_(DB, team.id, to);
+    }
     DB.all('users').forEach(function (x) { var l = listOf(x.teamIds); if (l.indexOf(team.id) >= 0) DB.update('users', x.id, { teamIds: l.filter(function (id) { return id !== team.id && (!x.teamId || id !== x.teamId); }) }); });
     DB.all('projects').forEach(function (x) { var l = listOf(x.shareTeams); if (l.indexOf(team.id) >= 0) DB.update('projects', x.id, { shareTeams: l.filter(function (id) { return id !== team.id; }) }); });
     DB.remove('teams', team.id);
@@ -1304,7 +1337,11 @@ var ACTIONS = {
     var to = r.moveTo ? findProperty(DB, r.moveTo) : null;
     var teams = DB.all('teams').filter(function (t) { return t.propertyCode === p.code; }), people = DB.all('users').filter(function (x) { return x.propertyCode === p.code; });
     var used = function (t) { return DB.find('users', function (x) { return x.teamId === t.id; }) || DB.find('projects', function (x) { return x.teamId === t.id; }) || DB.find('tasks', function (x) { return x.teamId === t.id; }); };
-    if (!to) {
+    if (r.mode === 'delete') {
+      teams.forEach(function (t) { purgeTeam_(DB, t.id, u); DB.remove('teams', t.id); });
+      removeAll_(DB, 'users', DB.all('users').filter(function (x) { return x.propertyCode === p.code && x.role !== 'admin' && x.id !== u.id; }).map(function (x) { return x.id; }));
+      teams = []; to = null;
+    } else if (!to) {
       if (people.length || teams.some(used)) fail('Choose the property that takes over its teams and people.');
       teams.forEach(function (t) { DB.remove('teams', t.id); }); teams = [];
     }

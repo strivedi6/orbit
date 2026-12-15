@@ -1308,6 +1308,26 @@ function dailySummary(DB, u, today, off) {
   var url = n + o === 1 ? '#/task/' + (dueToday[0] || overdue[0]).id : n + o ? '#/mytasks' : '#/home';
   return { count: n + o + k, meetings: k, today: n, overdue: o, title: title, body: body || 'Open Orbit to plan your day.', url: url };
 }
+function removeAll_(DB, t, ids) { if (!ids.length) return; if (DB.removeMany) DB.removeMany(t, ids); else ids.forEach(function (id) { DB.remove(t, id); }); }
+/* Delete a team and everything in it: its people (never the main admin), projects, tasks, comments, handovers and meetings. */
+function purgeTeam_(DB, teamId, me) {
+  var ids = function (l) { return l.map(function (x) { return x.id; }); };
+  var gone = {}, users = DB.all('users').filter(function (x) { return x.teamId === teamId; });
+  users.forEach(function (x) { if (x.role === 'admin' || x.id === me.id) DB.update('users', x.id, { teamId: '' }); else gone[x.id] = 1; });
+  var projs = {}; DB.all('projects').forEach(function (x) { if (x.teamId === teamId) projs[x.id] = 1; });
+  var tasks = DB.all('tasks').filter(function (x) { return x.teamId === teamId || projs[x.projectId]; }), tk = {}; tasks.forEach(function (x) { tk[x.id] = 1; });
+  removeAll_(DB, 'comments', ids(DB.all('comments').filter(function (x) { return tk[x.taskId] || gone[x.userId]; })));
+  removeAll_(DB, 'tasks', ids(tasks));
+  removeAll_(DB, 'projects', Object.keys(projs));
+  removeAll_(DB, 'handovers', ids(DB.all('handovers').filter(function (x) { return x.teamId === teamId || gone[x.fromId] || gone[x.toId]; })));
+  removeAll_(DB, 'meetings', ids(DB.all('meetings').filter(function (x) { return x.teamId === teamId || gone[x.by]; })));
+  removeAll_(DB, 'activity', ids(DB.all('activity').filter(function (x) { return x.teamId === teamId || gone[x.userId]; })));
+  ['sessions', 'pushsubs', 'calfeeds'].forEach(function (tb) { removeAll_(DB, tb, ids(DB.all(tb).filter(function (x) { return gone[x.userId]; }))); });
+  removeAll_(DB, 'users', Object.keys(gone));
+  // people who were deleted drop off the tasks and projects that stay
+  DB.all('tasks').forEach(function (x) { var a = listOf(x.assignees); if (a.some(function (id) { return gone[id]; })) DB.update('tasks', x.id, { assignees: a.filter(function (id) { return !gone[id]; }) }); });
+  DB.all('meetings').forEach(function (x) { var a = listOf(x.people); if (a.some(function (id) { return gone[id]; })) DB.update('meetings', x.id, { people: a.filter(function (id) { return !gone[id]; }) }); });
+}
 function moveTeam_(DB, fromId, to) {
   DB.all('users').filter(function (x) { return x.teamId === fromId; }).forEach(function (x) {
     DB.update('users', x.id, { teamId: to.id, propertyCode: to.propertyCode, teamIds: listOf(x.teamIds).filter(function (id) { return id !== fromId && id !== to.id; }) }); });
@@ -2160,9 +2180,12 @@ var ACTIONS = {
     var to = r.moveTo ? DB.get('teams', str(r.moveTo)) : null;
     var people = DB.all('users').filter(function (x) { return x.teamId === team.id; });
     var busy = people.length || DB.find('projects', function (x) { return x.teamId === team.id; }) || DB.find('tasks', function (x) { return x.teamId === team.id; });
-    if (busy && !to) fail('Choose the team that takes over its people and projects.');
-    if (to && to.id === team.id) fail('Choose a different team.');
-    if (to) moveTeam_(DB, team.id, to);
+    if (r.mode === 'delete') purgeTeam_(DB, team.id, u);
+    else {
+      if (busy && !to) fail('Choose the team that takes over its people and projects.');
+      if (to && to.id === team.id) fail('Choose a different team.');
+      if (to) moveTeam_(DB, team.id, to);
+    }
     DB.all('users').forEach(function (x) { var l = listOf(x.teamIds); if (l.indexOf(team.id) >= 0) DB.update('users', x.id, { teamIds: l.filter(function (id) { return id !== team.id && (!x.teamId || id !== x.teamId); }) }); });
     DB.all('projects').forEach(function (x) { var l = listOf(x.shareTeams); if (l.indexOf(team.id) >= 0) DB.update('projects', x.id, { shareTeams: l.filter(function (id) { return id !== team.id; }) }); });
     DB.remove('teams', team.id);
@@ -2176,7 +2199,11 @@ var ACTIONS = {
     var to = r.moveTo ? findProperty(DB, r.moveTo) : null;
     var teams = DB.all('teams').filter(function (t) { return t.propertyCode === p.code; }), people = DB.all('users').filter(function (x) { return x.propertyCode === p.code; });
     var used = function (t) { return DB.find('users', function (x) { return x.teamId === t.id; }) || DB.find('projects', function (x) { return x.teamId === t.id; }) || DB.find('tasks', function (x) { return x.teamId === t.id; }); };
-    if (!to) {
+    if (r.mode === 'delete') {
+      teams.forEach(function (t) { purgeTeam_(DB, t.id, u); DB.remove('teams', t.id); });
+      removeAll_(DB, 'users', DB.all('users').filter(function (x) { return x.propertyCode === p.code && x.role !== 'admin' && x.id !== u.id; }).map(function (x) { return x.id; }));
+      teams = []; to = null;
+    } else if (!to) {
       if (people.length || teams.some(used)) fail('Choose the property that takes over its teams and people.');
       teams.forEach(function (t) { DB.remove('teams', t.id); }); teams = [];
     }
@@ -5350,20 +5377,40 @@ async function deleteFlow(kind, id) {
     ? (() => { const def = (D().teams.find(x => x.propertyCode === t.propertyCode && x.id !== t.id) || {}).id;
         return D().properties.map(pr => { const ts = D().teams.filter(x => x.propertyCode === pr.code && x.id !== t.id).sort((a, b) => a.name.localeCompare(b.name)); return ts.length ? `<optgroup label="${esc(pr.name)}">${ts.map(x => `<option value="${x.id}" ${x.id === def ? 'selected' : ''}>${esc(x.name)} · ${esc(x.propertyCode)}</option>`).join('')}</optgroup>` : ''; }).join(''); })()
     : D().properties.filter(x => x.code !== p.code).map(x => `<option value="${esc(x.code)}">${esc(x.name)} · ${esc(x.code)}</option>`).join('');
-  if (!opts) { toast(isTeam ? 'Add another team first, so its people and projects have somewhere to go.' : 'Add another property first, so its teams and people have somewhere to go.', true); return; }
-  openDialog({ title: 'Delete ' + (isTeam ? 'Team' : 'Property'), ok: 'Move & Delete', body: `
+  let mode = opts ? 'move' : 'delete';
+  const projN = isTeam ? n.projects : D().projects.filter(x => (teamById(x.teamId) || {}).propertyCode === p.code).length;
+  const taskN = isTeam ? D().tasks.filter(x => x.teamId === t.id || (projById(x.projectId) || {}).teamId === t.id).length : D().tasks.filter(x => (teamById(x.teamId) || {}).propertyCode === p.code).length;
+  const allTeams = isTeam ? 0 : D().teams.filter(x => x.propertyCode === p.code).length;
+  const pl = (k, v, a, b) => v ? v + ' ' + (v === 1 ? a : b) : '';
+  const wipe = [isTeam ? '' : pl('t', allTeams, 'team', 'teams'), pl('u', n.people, 'person', 'people'), pl('p', projN, 'project', 'projects'), pl('k', taskN, 'task', 'tasks')].filter(Boolean).join(', ');
+  openDialog({ title: 'Delete ' + (isTeam ? 'Team' : 'Property'), ok: mode === 'move' ? 'Move & Delete' : 'Delete All', body: `
     <div class="menu"><div class="li"><span class="ico" style="background:var(--red)">${ic('trash')}</span><span class="lbl" style="font-weight:600">${esc(name)}<div class="sub">Has ${esc(parts.join(', '))}</div></span></div></div>
-    <div class="section-title">${isTeam ? 'Move its people and work to' : 'Move its teams and people to'}</div>
-    <div class="menu"><div class="li"><span class="ico" style="background:var(--green)">${ic(isTeam ? 'people' : 'building')}</span><select class="sel" id="del-to" style="flex:1;max-width:none" aria-label="Move to">${opts}</select></div></div>
-    <p class="section-foot">${isTeam ? 'Everyone in it joins the chosen team, and its projects, tasks, handovers and meetings move there too. Nothing is lost.' : 'Its teams move to the chosen property. If a team with the same name is already there, the two are merged. People then sign in with that property’s code.'}</p>`,
+    <div class="seg" id="del-mode" style="margin:18px 0 0;width:100%;display:flex">${opts ? `<button class="on" data-m="move" style="flex:1">Move Everything</button>` : ''}<button class="${opts ? '' : 'on'}" data-m="delete" style="flex:1">Delete Everything</button></div>
+    <div id="del-move" ${opts ? '' : 'hidden'}>
+      <div class="section-title">${isTeam ? 'Move its people and work to' : 'Move its teams and people to'}</div>
+      <div class="menu"><div class="li"><span class="ico" style="background:var(--green)">${ic(isTeam ? 'people' : 'building')}</span><select class="sel" id="del-to" style="flex:1;max-width:none" aria-label="Move to">${opts}</select></div></div>
+      <p class="section-foot">${isTeam ? 'Everyone in it joins the chosen team, and its projects, tasks, handovers and meetings move there too. Nothing is lost.' : 'Its teams move to the chosen property. If a team with the same name is already there, the two are merged. People then sign in with that property’s code.'}</p></div>
+    <div id="del-all" ${opts ? 'hidden' : ''}>
+      <div class="menu" style="margin-top:14px;background:color-mix(in srgb,var(--red) 10%,var(--surface))"><div class="li"><span class="ico" style="background:var(--red)">${ic('alert')}</span><span class="lbl" style="color:var(--red);font-weight:600">Deletes ${esc(wipe || 'everything in it')}<div class="sub">Their accounts, comments, handovers, meetings and activity go too. This can’t be undone.</div></span></div></div>
+      <label class="field" style="margin-top:14px"><span>Type <b>DELETE</b> to confirm</span><input class="input" id="del-ok" autocomplete="off" autocapitalize="characters" placeholder="DELETE"></label>
+      <p class="section-foot">Your own admin account is never deleted.</p></div>`,
+    onOpen: root => {
+      $$('#del-mode button', root).forEach(b => b.onclick = () => { mode = b.dataset.m; $$('#del-mode button', root).forEach(x => x.classList.toggle('on', x === b));
+        $('#del-move', root).hidden = mode !== 'move'; $('#del-all', root).hidden = mode !== 'delete';
+        const ok = $('[data-dact="ok"]', root); if (ok) { ok.textContent = mode === 'move' ? 'Move & Delete' : 'Delete All'; ok.classList.toggle('danger', mode === 'delete'); } });
+    },
     onOk: async root => {
+      if (mode === 'delete') {
+        if ($('#del-ok', root).value.trim().toUpperCase() !== 'DELETE') { toast('Type DELETE to confirm.', true); return false; }
+        await run(isTeam ? 'deleteTeam' : 'deleteProperty', isTeam ? { id: t.id, mode: 'delete' } : { code: p.code, mode: 'delete' }, (isTeam ? 'Team' : 'Property') + ' and everything in it deleted');
+        return done();
+      }
       const to = $('#del-to', root).value; if (!to) return false;
       const toName = isTeam ? (teamById(to) || {}).name : (propByCode(to) || {}).name;
       await run(isTeam ? 'deleteTeam' : 'deleteProperty', isTeam ? { id: t.id, moveTo: to } : { code: p.code, moveTo: to }, (isTeam ? 'Team' : 'Property') + ' deleted, everything moved to ' + toName);
       await done();
     } });
 }
-
 let orgOpen = false;
 function orgBody() {
   return D().properties.map(p => `<div class="section-title">${esc(p.code)}</div><div class="menu">
