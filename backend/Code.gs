@@ -436,6 +436,12 @@ function dailySummary(DB, u, today, off) {
   var url = n + o === 1 ? '#/task/' + (dueToday[0] || overdue[0]).id : n + o ? '#/mytasks' : '#/home';
   return { count: n + o + k, meetings: k, today: n, overdue: o, title: title, body: body || 'Open Orbit to plan your day.', url: url };
 }
+function moveTeam_(DB, fromId, to) {
+  DB.all('users').filter(function (x) { return x.teamId === fromId; }).forEach(function (x) {
+    DB.update('users', x.id, { teamId: to.id, propertyCode: to.propertyCode, teamIds: listOf(x.teamIds).filter(function (id) { return id !== fromId && id !== to.id; }) }); });
+  ['projects', 'tasks', 'handovers', 'meetings'].forEach(function (tb) {
+    DB.all(tb).filter(function (x) { return x.teamId === fromId; }).forEach(function (x) { DB.update(tb, x.id, { teamId: to.id }); }); });
+}
 /* Outlook meetings: Hilton doesn't allow apps to connect to Outlook, so a Shortcut on the person's iPhone
    reads the meetings the phone already has and sends them here with a personal key. Only that person sees them. */
 var JOIN_RE = /https:\/\/[^\s<>"')\]]*(?:teams\.microsoft\.com\/l\/meetup-join|teams\.live\.com\/meet|zoom\.us\/[jw]\/|meet\.google\.com\/|webex\.com\/)[^\s<>"')\]]*/i;
@@ -1275,11 +1281,44 @@ var ACTIONS = {
     return obj;
   },
 
+  /* Delete a team. Anything in it (people, projects, tasks, handovers, meetings) moves to the team the admin picks. */
   deleteTeam: function (DB, r) {
     var u = auth(DB, r.token); if (!isAdmin(u)) fail('Only the main admin can delete teams.');
-    if (DB.find('users', function (x) { return x.teamId === r.id; })) fail('Move or remove everyone in this team first.');
-    if (DB.find('projects', function (x) { return x.teamId === r.id; })) fail('Delete this team’s projects first.');
-    DB.remove('teams', r.id);
+    var team = DB.get('teams', str(r.id)); if (!team) return { ok: true };
+    var to = r.moveTo ? DB.get('teams', str(r.moveTo)) : null;
+    var people = DB.all('users').filter(function (x) { return x.teamId === team.id; });
+    var busy = people.length || DB.find('projects', function (x) { return x.teamId === team.id; }) || DB.find('tasks', function (x) { return x.teamId === team.id; });
+    if (busy && !to) fail('Choose the team that takes over its people and projects.');
+    if (to && to.id === team.id) fail('Choose a different team.');
+    if (to) moveTeam_(DB, team.id, to);
+    DB.all('users').forEach(function (x) { var l = listOf(x.teamIds); if (l.indexOf(team.id) >= 0) DB.update('users', x.id, { teamIds: l.filter(function (id) { return id !== team.id && (!x.teamId || id !== x.teamId); }) }); });
+    DB.all('projects').forEach(function (x) { var l = listOf(x.shareTeams); if (l.indexOf(team.id) >= 0) DB.update('projects', x.id, { shareTeams: l.filter(function (id) { return id !== team.id; }) }); });
+    DB.remove('teams', team.id);
+    return { ok: true };
+  },
+
+  /* Delete a property. Its teams and people move to the property the admin picks. */
+  deleteProperty: function (DB, r) {
+    var u = auth(DB, r.token); if (!isAdmin(u)) fail('Only the main admin can delete properties.');
+    var p = findProperty(DB, r.code); if (!p) return { ok: true };
+    var to = r.moveTo ? findProperty(DB, r.moveTo) : null;
+    var teams = DB.all('teams').filter(function (t) { return t.propertyCode === p.code; }), people = DB.all('users').filter(function (x) { return x.propertyCode === p.code; });
+    var used = function (t) { return DB.find('users', function (x) { return x.teamId === t.id; }) || DB.find('projects', function (x) { return x.teamId === t.id; }) || DB.find('tasks', function (x) { return x.teamId === t.id; }); };
+    if (!to) {
+      if (people.length || teams.some(used)) fail('Choose the property that takes over its teams and people.');
+      teams.forEach(function (t) { DB.remove('teams', t.id); }); teams = [];
+    }
+    if (to && to.code === p.code) fail('Choose a different property.');
+    if (to) {
+      teams.forEach(function (t) {
+        // a team with the same name already at the new property: merge into it instead of keeping two
+        var twin = DB.find('teams', function (x) { return x.propertyCode === to.code && lc(x.name) === lc(t.name); });
+        if (twin) { moveTeam_(DB, t.id, twin); DB.remove('teams', t.id); }
+        else DB.update('teams', t.id, { propertyCode: to.code });
+      });
+      DB.all('users').filter(function (x) { return x.propertyCode === p.code; }).forEach(function (x) { DB.update('users', x.id, { propertyCode: to.code }); });
+    }
+    DB.remove('properties', p.id);
     return { ok: true };
   }
 };

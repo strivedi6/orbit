@@ -1308,6 +1308,12 @@ function dailySummary(DB, u, today, off) {
   var url = n + o === 1 ? '#/task/' + (dueToday[0] || overdue[0]).id : n + o ? '#/mytasks' : '#/home';
   return { count: n + o + k, meetings: k, today: n, overdue: o, title: title, body: body || 'Open Orbit to plan your day.', url: url };
 }
+function moveTeam_(DB, fromId, to) {
+  DB.all('users').filter(function (x) { return x.teamId === fromId; }).forEach(function (x) {
+    DB.update('users', x.id, { teamId: to.id, propertyCode: to.propertyCode, teamIds: listOf(x.teamIds).filter(function (id) { return id !== fromId && id !== to.id; }) }); });
+  ['projects', 'tasks', 'handovers', 'meetings'].forEach(function (tb) {
+    DB.all(tb).filter(function (x) { return x.teamId === fromId; }).forEach(function (x) { DB.update(tb, x.id, { teamId: to.id }); }); });
+}
 /* Outlook meetings: Hilton doesn't allow apps to connect to Outlook, so a Shortcut on the person's iPhone
    reads the meetings the phone already has and sends them here with a personal key. Only that person sees them. */
 var JOIN_RE = /https:\/\/[^\s<>"')\]]*(?:teams\.microsoft\.com\/l\/meetup-join|teams\.live\.com\/meet|zoom\.us\/[jw]\/|meet\.google\.com\/|webex\.com\/)[^\s<>"')\]]*/i;
@@ -2147,11 +2153,44 @@ var ACTIONS = {
     return obj;
   },
 
+  /* Delete a team. Anything in it (people, projects, tasks, handovers, meetings) moves to the team the admin picks. */
   deleteTeam: function (DB, r) {
     var u = auth(DB, r.token); if (!isAdmin(u)) fail('Only the main admin can delete teams.');
-    if (DB.find('users', function (x) { return x.teamId === r.id; })) fail('Move or remove everyone in this team first.');
-    if (DB.find('projects', function (x) { return x.teamId === r.id; })) fail('Delete this team’s projects first.');
-    DB.remove('teams', r.id);
+    var team = DB.get('teams', str(r.id)); if (!team) return { ok: true };
+    var to = r.moveTo ? DB.get('teams', str(r.moveTo)) : null;
+    var people = DB.all('users').filter(function (x) { return x.teamId === team.id; });
+    var busy = people.length || DB.find('projects', function (x) { return x.teamId === team.id; }) || DB.find('tasks', function (x) { return x.teamId === team.id; });
+    if (busy && !to) fail('Choose the team that takes over its people and projects.');
+    if (to && to.id === team.id) fail('Choose a different team.');
+    if (to) moveTeam_(DB, team.id, to);
+    DB.all('users').forEach(function (x) { var l = listOf(x.teamIds); if (l.indexOf(team.id) >= 0) DB.update('users', x.id, { teamIds: l.filter(function (id) { return id !== team.id && (!x.teamId || id !== x.teamId); }) }); });
+    DB.all('projects').forEach(function (x) { var l = listOf(x.shareTeams); if (l.indexOf(team.id) >= 0) DB.update('projects', x.id, { shareTeams: l.filter(function (id) { return id !== team.id; }) }); });
+    DB.remove('teams', team.id);
+    return { ok: true };
+  },
+
+  /* Delete a property. Its teams and people move to the property the admin picks. */
+  deleteProperty: function (DB, r) {
+    var u = auth(DB, r.token); if (!isAdmin(u)) fail('Only the main admin can delete properties.');
+    var p = findProperty(DB, r.code); if (!p) return { ok: true };
+    var to = r.moveTo ? findProperty(DB, r.moveTo) : null;
+    var teams = DB.all('teams').filter(function (t) { return t.propertyCode === p.code; }), people = DB.all('users').filter(function (x) { return x.propertyCode === p.code; });
+    var used = function (t) { return DB.find('users', function (x) { return x.teamId === t.id; }) || DB.find('projects', function (x) { return x.teamId === t.id; }) || DB.find('tasks', function (x) { return x.teamId === t.id; }); };
+    if (!to) {
+      if (people.length || teams.some(used)) fail('Choose the property that takes over its teams and people.');
+      teams.forEach(function (t) { DB.remove('teams', t.id); }); teams = [];
+    }
+    if (to && to.code === p.code) fail('Choose a different property.');
+    if (to) {
+      teams.forEach(function (t) {
+        // a team with the same name already at the new property: merge into it instead of keeping two
+        var twin = DB.find('teams', function (x) { return x.propertyCode === to.code && lc(x.name) === lc(t.name); });
+        if (twin) { moveTeam_(DB, t.id, twin); DB.remove('teams', t.id); }
+        else DB.update('teams', t.id, { propertyCode: to.code });
+      });
+      DB.all('users').filter(function (x) { return x.propertyCode === p.code; }).forEach(function (x) { DB.update('users', x.id, { propertyCode: to.code }); });
+    }
+    DB.remove('properties', p.id);
     return { ok: true };
   }
 };
@@ -3139,7 +3178,7 @@ function orgHtml() {
           <span class="pal-mini">${pal.slice(0, 8).map(c => `<i style="background:${esc(c)}"></i>`).join('')}</span><span class="chev faint">${ic('chevR', 's')}</span></button>
         ${ts.map(t => { const n = D().users.filter(u => u.teamId === t.id).length;
           return `<div class="li" style="--inset:62px"><span style="width:36px;display:grid;place-items:center"><span class="dot" style="background:${cvar(t.color)}"></span></span><span class="lbl">${esc(t.name)}</span><span class="val tnum">${n} ${n === 1 ? 'person' : 'people'}</span>
-            <button class="circle sm" data-act="editTeam" data-id="${t.id}" aria-label="Edit ${esc(t.name)}">${ic('pencil', 's')}</button>${n ? '' : `<button class="circle sm" data-act="delTeam" data-id="${t.id}" aria-label="Delete ${esc(t.name)}">${ic('trash', 's')}</button>`}</div>`; }).join('')}
+            <button class="circle sm" data-act="editTeam" data-id="${t.id}" aria-label="Edit ${esc(t.name)}">${ic('pencil', 's')}</button><button class="circle sm" data-act="delTeam" data-id="${t.id}" aria-label="Delete ${esc(t.name)}">${ic('trash', 's')}</button></div>`; }).join('')}
         <div class="addrow" style="--inset:62px">${ic('plus')}<input placeholder="Add team" data-enter="addTeam" data-code="${esc(p.code)}" aria-label="Add team to ${esc(p.code)}"></div></div></div>`; const k = h[0] <= h[1] ? 0 : 1; cols[k].push(html); h[k] += ts.length + 2.4; });
       return `<div class="org-grid"><div class="org-mcol">${cols[0].join('')}</div><div class="org-mcol">${cols[1].join('')}</div></div>`; })()}`;
 }
@@ -4356,7 +4395,7 @@ const ACT = {
   orgOpen() { nav(() => { S.view = 'org'; }); },
   newProperty() { propertyDialog(null); },
   editTeam(el) { const t = teamById(el.dataset.id); if (t) teamDialog(t); },
-  async delTeam(el) { const t = teamById(el.dataset.id); if (!t || !await confirmBox({ title: 'Delete ' + t.name + '?', msg: 'Only empty teams can be deleted.', ok: 'Delete', danger: true })) return; try { await run('deleteTeam', { id: t.id }, 'Team deleted'); await sync({ force: true }); render({ soft: true }); } catch (e) { } },
+  delTeam(el) { deleteFlow('team', el.dataset.id); },
   async addTeam(el) { const v = el.value.trim(); if (!v) return; const pal = (propByCode(el.dataset.code) || {}).palette || [];
     try { await run('saveTeam', { team: { propertyCode: el.dataset.code, name: v, color: pal[0] || PCOLORS[Math.floor(Math.random() * 10)] } }, 'Team added'); await sync({ force: true }); render({ soft: true }); } catch (e) { } },
   orgFilter(el) {
@@ -5236,7 +5275,7 @@ function propertyDialog(p) {
     <label class="field"><span>Property name</span><input class="input" id="pl-name" value="${esc(p.name)}" placeholder="Hotel name"></label>
     <div class="section-title" style="margin-top:6px">Brand palette</div>
     <div class="menu" id="pl-pal">${palHtml()}</div>
-    <p class="section-foot">Add every colour from the property’s brand guide with ＋. Teams at this property pick project colours from this palette. Tap a colour to make it the main one; Orbit uses it for the property’s accent, logo tile and sidebar.</p>`,
+    <p class="section-foot">Add every colour from the property’s brand guide with ＋. Teams at this property pick project colours from this palette. Tap a colour to make it the main one; Orbit uses it for the property’s accent, logo tile and sidebar.</p>${isNew ? '' : '<button class="btn sm" id="pl-del" style="margin:20px auto 0;display:flex;color:var(--red)">Delete Property</button>'}`,
     onOpen: root => {
       const redraw = () => { $('#pl-box', root).innerHTML = prev(); $('#pl-remove', root).hidden = !logo; $('#pl-choose', root).textContent = logo ? 'Change Logo' : 'Add Logo'; $('#pl-pal', root).innerHTML = palHtml(); wirePal(); };
       const wirePal = () => {
@@ -5248,6 +5287,7 @@ function propertyDialog(p) {
       const choose = async () => { const d = await pickImage({ max: 240, keepAlpha: true }); if (d) { logo = d; redraw(); } };
       $('#pl-box', root).onclick = choose; $('#pl-choose', root).onclick = choose;
       $('#pl-remove', root).onclick = () => { logo = ''; redraw(); };
+      const del = $('#pl-del', root); if (del) del.onclick = () => { closeDialog(); deleteFlow('property', p.code); };
     },
     onOk: async root => {
       const code = $('#pl-code', root).value, name = $('#pl-name', root).value;
@@ -5288,13 +5328,49 @@ function teamDialog(t, code) {
 /* The colours a team may use: its property's brand palette when the admin has set one. */
 function paletteFor(teamId) { const t = teamById(teamId) || teamById(me().teamId) || {}; const p = propByCode(t.propertyCode) || {}; return Array.isArray(p.palette) ? p.palette : []; }
 
+/* Admin: delete a team or a property. If it isn't empty, everything in it moves to the team or property chosen here. */
+async function deleteFlow(kind, id) {
+  const isTeam = kind === 'team', t = isTeam ? teamById(id) : null, p = isTeam ? null : propByCode(id);
+  if (!t && !p) return;
+  const name = isTeam ? t.name + ' · ' + t.propertyCode : p.name;
+  let n = {};
+  if (isTeam) n = { people: D().users.filter(u => u.teamId === t.id).length, projects: D().projects.filter(x => x.teamId === t.id).length, tasks: D().tasks.filter(x => x.teamId === t.id && !x.projectId).length };
+  else { const ts = D().teams.filter(x => x.propertyCode === p.code), used = ts.filter(x => D().users.some(u => u.teamId === x.id) || D().projects.some(y => y.teamId === x.id) || D().tasks.some(y => y.teamId === x.id));
+    n = { teams: used.length, people: D().users.filter(u => u.propertyCode === p.code).length }; n.empty = ts.length - used.length; }
+  const empty = n.empty || 0; delete n.empty;
+  const W = { people: ['person', 'people'], projects: ['project', 'projects'], tasks: ['task without a project', 'tasks without a project'], teams: ['team', 'teams'] };
+  const parts = Object.keys(n).filter(k => n[k]).map(k => n[k] + ' ' + W[k][n[k] === 1 ? 0 : 1]);
+  const done = async (r) => { await sync({ force: true }); orgDialogRefresh(); render({ soft: true }); return r; };
+  if (!parts.length) {
+    if (!await confirmBox({ title: 'Delete ' + (isTeam ? t.name : p.name) + '?', msg: isTeam ? 'This team is empty, so nothing else changes.' : empty ? 'It has no people or projects. Its ' + empty + (empty === 1 ? ' empty team is' : ' empty teams are') + ' deleted too.' : 'This property has no teams or people, so nothing else changes.', ok: 'Delete', danger: true })) return;
+    try { await run(isTeam ? 'deleteTeam' : 'deleteProperty', isTeam ? { id: t.id } : { code: p.code }, isTeam ? 'Team deleted' : 'Property deleted'); await done(); } catch (e) { }
+    return;
+  }
+  const opts = isTeam
+    ? (() => { const def = (D().teams.find(x => x.propertyCode === t.propertyCode && x.id !== t.id) || {}).id;
+        return D().properties.map(pr => { const ts = D().teams.filter(x => x.propertyCode === pr.code && x.id !== t.id).sort((a, b) => a.name.localeCompare(b.name)); return ts.length ? `<optgroup label="${esc(pr.name)}">${ts.map(x => `<option value="${x.id}" ${x.id === def ? 'selected' : ''}>${esc(x.name)} · ${esc(x.propertyCode)}</option>`).join('')}</optgroup>` : ''; }).join(''); })()
+    : D().properties.filter(x => x.code !== p.code).map(x => `<option value="${esc(x.code)}">${esc(x.name)} · ${esc(x.code)}</option>`).join('');
+  if (!opts) { toast(isTeam ? 'Add another team first, so its people and projects have somewhere to go.' : 'Add another property first, so its teams and people have somewhere to go.', true); return; }
+  openDialog({ title: 'Delete ' + (isTeam ? 'Team' : 'Property'), ok: 'Move & Delete', body: `
+    <div class="menu"><div class="li"><span class="ico" style="background:var(--red)">${ic('trash')}</span><span class="lbl" style="font-weight:600">${esc(name)}<div class="sub">Has ${esc(parts.join(', '))}</div></span></div></div>
+    <div class="section-title">${isTeam ? 'Move its people and work to' : 'Move its teams and people to'}</div>
+    <div class="menu"><div class="li"><span class="ico" style="background:var(--green)">${ic(isTeam ? 'people' : 'building')}</span><select class="sel" id="del-to" style="flex:1;max-width:none" aria-label="Move to">${opts}</select></div></div>
+    <p class="section-foot">${isTeam ? 'Everyone in it joins the chosen team, and its projects, tasks, handovers and meetings move there too. Nothing is lost.' : 'Its teams move to the chosen property. If a team with the same name is already there, the two are merged. People then sign in with that property’s code.'}</p>`,
+    onOk: async root => {
+      const to = $('#del-to', root).value; if (!to) return false;
+      const toName = isTeam ? (teamById(to) || {}).name : (propByCode(to) || {}).name;
+      await run(isTeam ? 'deleteTeam' : 'deleteProperty', isTeam ? { id: t.id, moveTo: to } : { code: p.code, moveTo: to }, (isTeam ? 'Team' : 'Property') + ' deleted, everything moved to ' + toName);
+      await done();
+    } });
+}
+
 let orgOpen = false;
 function orgBody() {
   return D().properties.map(p => `<div class="section-title">${esc(p.code)}</div><div class="menu">
       <button class="li" data-org="prop" data-code="${esc(p.code)}" style="--inset:62px">${plogo(p, '')}<span class="lbl"><div style="font-weight:600">${esc(p.name)}</div><div class="sub" style="font-size:13px;letter-spacing:-.08px">Colour, logo and name</div></span><span class="chev">${ic('chevR', 's')}</span></button>
       ${D().teams.filter(t => t.propertyCode === p.code).map(t => { const n = D().users.filter(u => u.teamId === t.id).length;
         return `<div class="li" style="--inset:62px"><span style="width:36px;display:grid;place-items:center"><span class="dot" style="background:${cvar(t.color)}"></span></span><span class="lbl">${esc(t.name)}</span><span class="val tnum">${n} ${n === 1 ? 'person' : 'people'}</span>
-        ${n ? '' : `<button class="circle sm" data-org="delteam" data-id="${t.id}" aria-label="Delete team ${esc(t.name)}">${ic('trash', 's')}</button>`}</div>`; }).join('')}
+        <button class="circle sm" data-org="delteam" data-id="${t.id}" aria-label="Delete team ${esc(t.name)}">${ic('trash', 's')}</button></div>`; }).join('')}
       <div class="addrow" style="--inset:62px">${ic('plus')}<input placeholder="Add team" data-org-add="${esc(p.code)}" aria-label="Add team to ${esc(p.code)}"></div></div>`).join('') +
     `<div class="menu" style="margin-top:26px"><button class="li" data-org="newprop" style="color:var(--accent);--inset:16px">${ic('plus')}<span class="lbl">Add Property</span></button></div>
      <p class="section-foot">People type the property code when they sign up, then choose their team.</p>`;
@@ -5305,7 +5381,7 @@ function orgDialog() {
   const wire = root => {
     $$('[data-org-add]', root).forEach(i => i.onkeydown = async e => { if (e.key !== 'Enter' || !i.value.trim()) return;
       try { await run('saveTeam', { team: { propertyCode: i.dataset.orgAdd, name: i.value.trim(), color: PCOLORS[Math.floor(Math.random() * 10)] } }, 'Team added'); await sync({ force: true }); $('.sh-b', root).innerHTML = orgBody(); wire(root); } catch (e) { } });
-    $$('[data-org="delteam"]', root).forEach(b => b.onclick = async () => { try { await run('deleteTeam', { id: b.dataset.id }, 'Team deleted'); await sync({ force: true }); $('.sh-b', root).innerHTML = orgBody(); wire(root); } catch (e) { } });
+    $$('[data-org="delteam"]', root).forEach(b => b.onclick = () => { closeDialog(); deleteFlow('team', b.dataset.id); });
     $$('[data-org="prop"]', root).forEach(b => b.onclick = () => propertyDialog(propByCode(b.dataset.code)));
     const np = $('[data-org="newprop"]', root); if (np) np.onclick = () => propertyDialog(null);
   };
