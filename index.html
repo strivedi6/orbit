@@ -416,6 +416,7 @@ button.person:active{background:var(--fill-4)}
 .cmp-tools{display:flex;align-items:center;gap:2px;padding:0 6px}
 .cmp-tools button,.cmp-tools .cmp-att{width:30px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text-2);font-size:15px;cursor:pointer;background:none;border:0}
 .cmp-tools button:hover,.cmp-tools .cmp-att:hover{background:var(--fill-4);color:var(--text)}
+.cmp-tools .cmp-ol{font-size:13px;font-weight:600}
 .cmp-sep{width:.5px;height:18px;background:var(--sep);margin:0 4px}
 .cmp-files{margin:0}
 .cmp-f{position:relative;display:block;min-width:0}
@@ -4023,7 +4024,7 @@ function inspectorHtml(t) {
     </div>
 ${S.replyTo && comments.find(c => c.id === S.replyTo) ? replyBar(comments.find(c => c.id === S.replyTo)) : ''}<div class="mention-pop" id="mpop" hidden></div><div class="composer"><div class="cmp-main">${(S.cFiles || []).length ? `<div class="att-cards cmp-files">${S.cFiles.map(f => `<span class="cmp-f">${fileCard(f)}<button class="cmp-x" data-act="unattachC" data-f="${f.id}" aria-label="Remove ${esc(f.name)}">${ic('x', 's')}</button></span>`).join('')}</div>` : ''}
   <textarea id="cmt" rows="1" placeholder="${S.replyTo ? 'Write a reply' : 'Write a comment'}" aria-label="Write a comment" data-enter-send="1" data-id="${t.id}"></textarea>
-  <div class="cmp-tools" role="toolbar" aria-label="Formatting"><button type="button" data-fmt="b" aria-label="Bold"><b>B</b></button><button type="button" data-fmt="i" aria-label="Italic"><i>I</i></button><button type="button" data-fmt="u" aria-label="Underline"><u>U</u></button><button type="button" data-fmt="ul" aria-label="Bullet list">${ic('list', 's')}</button><span class="cmp-sep"></span><label class="cmp-att" aria-label="Attach a file">${ic('clip', 's')}<input type="file" hidden multiple data-change="attachC" data-id="${t.id}"></label></div></div>
+  <div class="cmp-tools" role="toolbar" aria-label="Formatting"><button type="button" data-fmt="b" aria-label="Bold" title="Bold (⌘B)"><b>B</b></button><button type="button" data-fmt="i" aria-label="Italic" title="Italic (⌘I)"><i>I</i></button><button type="button" data-fmt="u" aria-label="Underline" title="Underline (⌘U)"><u>U</u></button><button type="button" data-fmt="ul" aria-label="Bullet list" title="Bullets (type - and a space)">${ic('list', 's')}</button><button type="button" data-fmt="ol" aria-label="Numbered list" title="Numbered list (type 1. and a space)" class="cmp-ol">1.</button><span class="cmp-sep"></span><label class="cmp-att" aria-label="Attach a file">${ic('clip', 's')}<input type="file" hidden multiple data-change="attachC" data-id="${t.id}"></label></div></div>
       <button class="circle tint" data-act="sendComment" data-id="${t.id}" aria-label="Send comment">${ic('up')}</button></div>`;
 }
 /* @mentions: people who can see this task. */
@@ -4121,12 +4122,13 @@ function fmtText(html) {
   const inl = h => h.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<b>$1</b>').replace(/__(?=\S)([\s\S]*?\S)__/g, '<u>$1</u>').replace(/(^|[^*\w])\*(?=\S)([^*\n]*?\S)\*(?!\*)/g, '$1<i>$2</i>');
   const out = []; let list = null;
   html.split('\n').forEach(line => {
-    const m = line.match(/^\s*(?:•|-)\s+(.*)$/);
-    if (m) { if (!list) { list = []; out.push(list); } list.push(inl(m[1])); }
+    const m = line.match(/^\s*(?:•|-)\s+(.*)$/), n = line.match(/^\s*(\d{1,3})[.)]\s+(.*)$/);
+    const kind = m ? 'ul' : n ? 'ol' : '';
+    if (kind) { if (!list || list.kind !== kind) { list = []; list.kind = kind; list.start = n ? Number(n[1]) : 1; out.push(list); } list.push(inl(m ? m[1] : n[2])); }
     else { list = null; out.push(inl(line)); }
   });
   let h = '';
-  out.forEach((x, i) => { if (Array.isArray(x)) h += '<ul class="tx-ul">' + x.map(li => '<li>' + li + '</li>').join('') + '</ul>'; else h += x + (i < out.length - 1 && !Array.isArray(out[i + 1]) ? '\n' : ''); });
+  out.forEach((x, i) => { if (Array.isArray(x)) h += `<${x.kind} class="tx-ul"${x.kind === 'ol' && x.start !== 1 ? ` start="${x.start}"` : ''}>` + x.map(li => '<li>' + li + '</li>').join('') + `</${x.kind}>`; else h += x + (i < out.length - 1 && !Array.isArray(out[i + 1]) ? '\n' : ''); });
   return h;
 }
 /* A comment: the words in the bubble, its links and files as cards underneath. */
@@ -6027,13 +6029,15 @@ document.addEventListener('focusout', e => { if (e.target.id === 'addcol' && !e.
 function keepDraft(fn) { const b = $('#cmt'), v = b ? b.value : '', a = b ? b.selectionStart : 0, z = b ? b.selectionEnd : 0, f = b && document.activeElement === b; fn(); const n = $('#cmt'); if (n && v) { n.value = v; autosize(); if (f) { n.focus(); n.setSelectionRange(a, z); } } }
 function fmtApply(box, k) {
   const v = box.value, a = box.selectionStart, z = box.selectionEnd;
-  if (k === 'ul') {
+  if (k === 'ul' || k === 'ol') {
     const ls = v.lastIndexOf('\n', a - 1) + 1, le = v.indexOf('\n', z) < 0 ? v.length : v.indexOf('\n', z);
-    const lines = v.slice(ls, le).split('\n'), on = lines.every(l => /^\s*(•|-)\s/.test(l));
-    const nl = lines.map(l => on ? l.replace(/^\s*(•|-)\s+/, '') : '• ' + l).join('\n');
+    const re = k === 'ul' ? /^\s*(•|-)\s+/ : /^\s*\d{1,3}[.)]\s+/, any = /^\s*((•|-)|\d{1,3}[.)])\s+/;
+    const lines = v.slice(ls, le).split('\n'), on = lines.every(l => re.test(l));
+    const nl = lines.map((l, i) => on ? l.replace(re, '') : (k === 'ul' ? '• ' : (i + 1) + '. ') + l.replace(any, '')).join('\n');
     box.value = v.slice(0, ls) + nl + v.slice(le); const p = ls + nl.length; box.setSelectionRange(p, p);
   } else {
     const m = { b: '**', i: '*', u: '__' }[k], sel = v.slice(a, z);
+    if (!sel && v.slice(a, a + m.length) === m && (k !== 'i' || v[a + 1] !== '*')) { box.setSelectionRange(a + m.length, a + m.length); box.focus(); return; }   // press again to step out
     if (sel && v.slice(a - m.length, a) === m && v.slice(z, z + m.length) === m) { box.value = v.slice(0, a - m.length) + sel + v.slice(z + m.length); box.setSelectionRange(a - m.length, z - m.length); }
     else { box.value = v.slice(0, a) + m + sel + m + v.slice(z); if (sel) box.setSelectionRange(a + m.length, z + m.length); else box.setSelectionRange(a + m.length, a + m.length); }
   }
@@ -6041,15 +6045,28 @@ function fmtApply(box, k) {
 }
 document.addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('.cmp-tools [data-fmt]')) e.preventDefault(); });
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.cmp-tools [data-fmt]'); if (!b) return; const box = $('#cmt'); if (box) fmtApply(box, b.dataset.fmt); });
+/* ⌘B / ⌘I / ⌘U (Ctrl on Windows) format text in the comment boxes. */
+document.addEventListener('keydown', e => {
+  const box = e.target; if (!(box.id === 'cmt' || box.id === 'cedit') || !(e.metaKey || e.ctrlKey) || e.altKey) return;
+  const k = { b: 'b', i: 'i', u: 'u' }[e.key.toLowerCase()]; if (!k) return;
+  e.preventDefault(); fmtApply(box, k);
+}, true);
+/* Typing "- " or "* " at the start of a line turns it into a bullet; "1. " starts a numbered list. */
+document.addEventListener('input', e => {
+  const box = e.target; if (!(box.id === 'cmt' || box.id === 'cedit') || e.inputType !== 'insertText' || e.data !== ' ') return;
+  const v = box.value, a = box.selectionStart, ls = v.lastIndexOf('\n', a - 1) + 1, head = v.slice(ls, a);
+  if (head === '- ' || head === '* ') { box.value = v.slice(0, ls) + '• ' + v.slice(a); box.setSelectionRange(ls + 2, ls + 2); }
+});
 /* In a bullet list, a new line starts with a bullet; an empty bullet ends the list. */
 document.addEventListener('keydown', e => {
-  const box = e.target; if (box.id !== 'cmt' || e.key !== 'Enter' || e.isComposing) return;
-  const desktopSend = innerWidth >= 1024 && !e.shiftKey; if (desktopSend) return;
+  const box = e.target; if (!(box.id === 'cmt' || box.id === 'cedit') || e.key !== 'Enter' || e.isComposing || e.metaKey || e.ctrlKey) return;
+  if (box.id === 'cmt' && innerWidth >= 1024 && !e.shiftKey) return;   // Enter sends on desktop
   const v = box.value, a = box.selectionStart, ls = v.lastIndexOf('\n', a - 1) + 1, line = v.slice(ls, a);
-  if (!/^\s*(•|-)\s/.test(line)) return;
+  const bu = line.match(/^(\s*)(•|-)\s/), nu = line.match(/^(\s*)(\d{1,3})([.)])\s/);
+  if (!bu && !nu) return;
   e.preventDefault();
-  if (/^\s*(•|-)\s*$/.test(line)) { box.value = v.slice(0, ls) + v.slice(a); box.setSelectionRange(ls, ls); }
-  else { box.value = v.slice(0, a) + '\n• ' + v.slice(box.selectionEnd); box.setSelectionRange(a + 3, a + 3); }
+  if (/^\s*((•|-)|\d{1,3}[.)])\s*$/.test(line)) { box.value = v.slice(0, ls) + v.slice(a); box.setSelectionRange(ls, ls); }
+  else { const pre = '\n' + (bu ? bu[1] + '• ' : nu[1] + (Number(nu[2]) + 1) + nu[3] + ' '); box.value = v.slice(0, a) + pre + v.slice(box.selectionEnd); box.setSelectionRange(a + pre.length, a + pre.length); }
   autosize();
 }, true);
 function autosize() { $$('.ttl-edit, #cmt').forEach(t => { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, t.id === 'cmt' ? 140 : 400) + 'px'; }); }
