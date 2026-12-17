@@ -1151,7 +1151,7 @@ var TABLES = {
   activity:   ['id','teamId','userId','type','refId','text','targets','createdAt'],
   settings:   ['id','value','updatedAt'],
   handovers:  ['id','teamId','fromId','toId','title','startDate','endDate','notes','projects','tasks','status','ackAt','createdAt','updatedAt'],
-  pushsubs:   ['id','userId','endpoint','key','hour','tzOffset','device','lastSent','createdAt'],
+  pushsubs:   ['id','userId','endpoint','key','hour','tzOffset','device','lastSent','createdAt','events','pending','evAt'],
   calfeeds:   ['id','userId','key','mode','events','syncedAt','createdAt','diag'],
   meetings:   ['id','teamId','by','title','start','end','loc','link','people','createdAt','updatedAt']
 };
@@ -1432,8 +1432,35 @@ function auth(DB, token) {
   return u;
 }
 function log(DB, u, teamId, type, refId, text, targets) {
-  DB.insert('activity', { id: uid('a'), teamId: teamId, userId: u.id, type: type, refId: refId || '', text: text,
-    targets: (targets || []).filter(function (t) { return t && t !== u.id; }), createdAt: nowISO() });
+  var tg = (targets || []).filter(function (t, i, a) { return t && t !== u.id && a.indexOf(t) === i; });
+  DB.insert('activity', { id: uid('a'), teamId: teamId, userId: u.id, type: type, refId: refId || '', text: text, targets: tg, createdAt: nowISO() });
+  // ping the phones and computers of the people this is about (they fetch the details themselves)
+  if (tg.length && typeof pushHook === 'function') { try { pushHook('event', { targets: tg }); } catch (e) { } }
+}
+/* What a notification says about things that happened to me since the last one. */
+function eventNote_(DB, u, s, again) {
+  var since = Math.max(Date.now() - 86400000, Date.parse(s.evAt || '') || 0);
+  var mine = DB.all('activity').filter(function (a) { return a.userId !== u.id && listOf(a.targets).indexOf(u.id) >= 0 && Date.parse(a.createdAt) > Date.now() - 86400000; })
+    .sort(function (a, b) { return a.createdAt < b.createdAt ? 1 : -1; });
+  var fresh = mine.filter(function (a) { return Date.parse(a.createdAt) > since; });
+  var list = fresh.length ? fresh : (again && mine.length ? [mine[0]] : []);
+  if (!list.length) return null;
+  var who = function (a) { var x = DB.get('users', a.userId); return x ? x.name : 'Someone'; };
+  var say = function (a) { return a.type === 'assign' ? a.text.replace(/^assigned /, 'assigned you ') : a.text; };
+  var link = function (a) { return a.type === 'handover' ? '#/handover/' + a.refId : a.type === 'project' ? '#/project/' + a.refId : a.type === 'meeting' || a.type === 'approved' ? '#/home' : a.refId ? '#/task/' + a.refId : '#/activity'; };
+  var snip = function (a) {
+    if (a.type !== 'comment' && a.type !== 'mention') return '';
+    var c = DB.all('comments').filter(function (x) { return x.taskId === a.refId && x.userId === a.userId; }).sort(function (x, y) { return x.createdAt < y.createdAt ? 1 : -1; })[0];
+    if (!c) return '';
+    var t = String(c.text || '').replace(/https?:\/\/\S+/g, '🔗').replace(/\*\*|__|\*/g, '').replace(/\s+/g, ' ').trim();
+    if (!t && listOf(c.files).length) t = '📎 ' + listOf(c.files)[0].name;
+    return t ? (t.length > 110 ? t.slice(0, 108) + '…' : t) : '';
+  };
+  var note;
+  if (list.length === 1) { var a = list[0], sn = snip(a); note = { title: who(a), body: say(a) + (sn ? '\n' + sn : ''), url: link(a), tag: 'ev-' + a.id, renotify: !!fresh.length }; }
+  else note = { title: 'Orbit · ' + list.length + ' updates', body: list.slice(0, 3).map(function (a) { return who(a).split(' ')[0] + ' ' + say(a); }).join('\n') + (list.length > 3 ? '\n+' + (list.length - 3) + ' more' : ''), url: '#/activity', tag: 'orbit-ev', renotify: true };
+  if (fresh.length) DB.update('pushsubs', s.id, { evAt: fresh[0].createdAt, pending: '' });
+  return note;
 }
 function headsOf(DB, teamId) {
   return DB.all('users').filter(function (x) { return x.status === 'active' && (x.role === 'admin' || (x.role === 'head' && x.teamId === teamId)); })
@@ -1680,7 +1707,15 @@ var ACTIONS = {
       var after = DB.get('tasks', existing.id);
       var added = (f.assignees || []).filter(function (id) { return (existing.assignees || []).indexOf(id) < 0; });
       if (added.length) log(DB, u, teamId, 'assign', existing.id, 'assigned “' + after.title + '”', added);
-      if (!wasDone && taskDoneIn(after, stageList)) {
+      // tell the people on the task when someone else changes its stage, due date, priority or name
+      var nowDone = taskDoneIn(after, stageList), ch = [], stName = function (id) { var x = stageList.filter(function (st) { return st.id === id; })[0]; return x ? x.name : id; };
+      if (!nowDone && f.status !== undefined && f.status !== existing.status) ch.push('moved it to ' + stName(after.status));
+      if (f.due !== undefined && f.due !== existing.due) ch.push(after.due ? 'changed the due date to ' + (function (d) { var m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Number(m[3]) + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(m[2]) - 1] : d; })(after.due) : 'removed the due date');
+      if (f.priority !== undefined && f.priority !== existing.priority && after.priority && after.priority !== 'none') ch.push('set priority to ' + after.priority);
+      if (f.title && f.title !== existing.title) ch.push('renamed it from “' + existing.title + '”');
+      var watchers = [after.createdBy].concat(after.assignees || []).filter(function (id) { return added.indexOf(id) < 0; });
+      if (ch.length && watchers.some(function (id) { return id && id !== u.id; })) log(DB, u, teamId, 'update', existing.id, 'updated “' + after.title + '”: ' + ch.join(', '), watchers);
+      if (!wasDone && nowDone) {
         log(DB, u, teamId, 'complete', existing.id, 'completed “' + after.title + '”', [after.createdBy].concat(after.assignees || []));
         if (after.repeat && !after.nextId) {
           var nid = cleanId(t.spawnId, 't');
@@ -1722,10 +1757,11 @@ var ACTIONS = {
     if (!/^https:\/\//.test(ep)) fail('This device didn’t give a valid notification address.');
     var hour = Math.max(0, Math.min(23, Number(r.hour) || 8)), off = Math.max(-840, Math.min(840, Number(r.tzOffset) || 0));
     var ex = DB.find('pushsubs', function (x) { return x.endpoint === ep; });
-    if (ex) { DB.update('pushsubs', ex.id, { userId: u.id, hour: hour, tzOffset: off, device: str(r.device, 60) }); return { key: ex.key, hour: hour }; }
+    var ev = r.events === false ? 'off' : r.events === true ? 'on' : (ex && ex.events) || 'on';
+    if (ex) { DB.update('pushsubs', ex.id, { userId: u.id, hour: hour, tzOffset: off, device: str(r.device, 60), events: ev }); return { key: ex.key, hour: hour, events: ev !== 'off' }; }
     var key = uid('k') + uid('k');
-    DB.insert('pushsubs', { id: uid('n'), userId: u.id, endpoint: ep, key: key, hour: hour, tzOffset: off, device: str(r.device, 60), lastSent: '', createdAt: nowISO() });
-    return { key: key, hour: hour };
+    DB.insert('pushsubs', { id: uid('n'), userId: u.id, endpoint: ep, key: key, hour: hour, tzOffset: off, device: str(r.device, 60), lastSent: '', createdAt: nowISO(), events: ev, pending: '', evAt: nowISO() });
+    return { key: key, hour: hour, events: ev !== 'off' };
   },
   removePush: function (DB, r) {
     var u = auth(DB, r.token), ep = str(r.endpoint, 1000);
@@ -1737,6 +1773,8 @@ var ACTIONS = {
     var s = r.key ? DB.find('pushsubs', function (x) { return x.key === r.key; }) : null;
     if (!s) fail('Not found.');
     var u = DB.get('users', s.userId); if (!u) fail('Not found.');
+    if (s.pending !== 'daily') { var ev = eventNote_(DB, u, s, s.pending === 'event'); if (ev) return ev; }
+    if (s.pending) DB.update('pushsubs', s.id, { pending: '' });
     var today = new Date(Date.now() + (Number(s.tzOffset) || 0) * 60000).toISOString().slice(0, 10);
     return dailySummary(DB, u, today, s.tzOffset);
   },
@@ -1744,7 +1782,7 @@ var ACTIONS = {
     var u = auth(DB, r.token);
     if (typeof pushHook !== 'function') fail('Notifications work in the installed app, not in this demo.');
     var subs = DB.all('pushsubs').filter(function (x) { return x.userId === u.id; }), sent = 0;
-    subs.forEach(function (x) { if (pushHook('send', x)) sent++; else DB.remove('pushsubs', x.id); });
+    subs.forEach(function (x) { DB.update('pushsubs', x.id, { pending: 'daily' }); if (pushHook('send', x)) sent++; else DB.remove('pushsubs', x.id); });
     if (!sent) fail('No device is set up for notifications yet.');
     return { sent: sent };
   },
@@ -3942,8 +3980,10 @@ function pushSupport() {
 function notifyHtml() {
   const st = store.get('orbit_push', {}) || {}, why = pushSupport(), on = !!st.on && !why;
   return `<div class="section-title">Notifications</div><div class="menu">
-    <div class="li"><span class="ico" style="background:var(--red)">${ic('bell')}</span><span class="lbl">Daily summary<div class="sub">${why ? esc(why) : 'Today’s due and overdue tasks. Tap it to open My Tasks.'}</div></span>
-      <label class="switch"><input type="checkbox" data-change="pushToggle" ${on ? 'checked' : ''} ${why ? 'disabled' : ''} aria-label="Daily summary"><span></span></label></div>
+    <div class="li"><span class="ico" style="background:var(--red)">${ic('bell')}</span><span class="lbl">Notifications on this device<div class="sub">${why ? esc(why) : 'A daily summary, plus updates when something happens to your tasks.'}</div></span>
+      <label class="switch"><input type="checkbox" data-change="pushToggle" ${on ? 'checked' : ''} ${why ? 'disabled' : ''} aria-label="Notifications on this device"><span></span></label></div>
+    ${on ? `<div class="li"><span class="ico" style="background:var(--blue)">${ic('bubble')}</span><span class="lbl">Updates<div class="sub">When you’re assigned, mentioned or replied to, and when someone comments on or changes your tasks.</div></span>
+      <label class="switch"><input type="checkbox" data-change="pushEvents" ${st.events !== false ? 'checked' : ''} aria-label="Updates"><span></span></label></div>` : ''}
     ${on ? `<div class="li"><span class="ico" style="background:var(--orange)">${ic('clock')}</span><span class="lbl">Time</span><select class="sel" data-change="pushHour" aria-label="Time">${PUSH_HOURS.map(h => `<option value="${h}" ${h === (st.hour || 8) ? 'selected' : ''}>${hourLabel(h)}</option>`).join('')}</select></div>
       <button class="li" data-act="pushTest"><span class="ico" style="background:var(--green)">${ic('check')}</span><span class="lbl">Send a test notification</span></button>` : ''}
     ${isAdminU() && st.on && st.scheduled === false ? `<div class="li"><span class="lbl sub" style="white-space:normal">Main admin: in Apps Script, choose <b>setupNotifications</b> and press Run once to start the daily schedule. Tests work already.</span></div>` : ''}</div>`;
@@ -4436,6 +4476,8 @@ const ACT = {
     try { await pushOn((store.get('orbit_push', {}) || {}).hour || 8); toast('Daily summary is on'); } catch (e) { el.checked = false; toast(e.message || 'Couldn’t turn on notifications', true); }
     render({ soft: true });
   },
+  async pushEvents(el) { const st = store.get('orbit_push', {}) || {}; st.events = el.checked; store.set('orbit_push', st);
+    try { await pushOn(st.hour || 8); toast(el.checked ? 'You’ll get updates on this device' : 'Only the daily summary from now on'); } catch (e) { toast(e.message, true); } render({ soft: true }); },
   async pushHour(el) { try { await pushOn(Number(el.value)); toast('You’ll get it at ' + hourLabel(Number(el.value))); } catch (e) { toast(e.message, true); } },
   async pushYes() { try { await pushOn(8); toast('Daily summary is on at 8 AM. You can change the time in Settings.'); } catch (e) { store.set('orbit_push', { on: false, hour: 8 }); toast(e.message || 'Couldn’t turn on notifications', true); } render({ soft: true }); },
   pushLater() { store.set('orbit_push', { on: false, hour: 8 }); render({ soft: true }); toast('You can turn it on any time in Settings'); },
@@ -4937,9 +4979,10 @@ async function pushOn(hour) {
   let sub = await reg.pushManager.getSubscription();
   if (sub && store.get('orbit_push', {}).vk && store.get('orbit_push', {}).vk !== v.key) { await sub.unsubscribe(); sub = null; }
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(v.key) });
-  const r = await API.call('savePush', { endpoint: sub.endpoint, hour, tzOffset: -new Date().getTimezoneOffset(), device: /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer' });
+  const prev = store.get('orbit_push', {}) || {};
+  const r = await API.call('savePush', { endpoint: sub.endpoint, hour, events: prev.events !== false, tzOffset: -new Date().getTimezoneOffset(), device: /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer' });
   const c = await caches.open('orbit-push'); await c.put('./__orbit_push', new Response(JSON.stringify({ api: CONFIG.API_URL, key: r.key })));
-  store.set('orbit_push', { on: true, hour: r.hour, vk: v.key, scheduled: v.scheduled });
+  store.set('orbit_push', { on: true, hour: r.hour, vk: v.key, scheduled: v.scheduled, events: r.events !== false });
 }
 async function pushOff() {
   try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) { await API.call('removePush', { endpoint: sub.endpoint }).catch(() => { }); await sub.unsubscribe(); } } catch (e) { }
