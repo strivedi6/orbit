@@ -394,6 +394,8 @@ button.person:active{background:var(--fill-4)}
 .cmt.pending{opacity:.55}
 
 .cmt .tx b{font-weight:650}
+.cmt .who.out{padding:0 4px 5px;font-size:13px;gap:0}
+.cmt .who.out time::before{content:'·';margin:0 6px;color:var(--text-3)}
 .tx-ul{margin:4px 0 2px;padding-left:20px;white-space:normal}
 .tx-ul li{margin:2px 0;white-space:pre-wrap}
 .att-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:8px}
@@ -419,7 +421,7 @@ button.person:active{background:var(--fill-4)}
 .cmp-f{position:relative;display:block;min-width:0}
 .cmp-f .att-card{padding-right:34px}
 .cmp-x{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--fill-4);color:var(--text-2);border:0}
-.composer{align-items:flex-start}
+#insp .composer:has(.cmp-main){align-items:flex-start}
 @media (max-width:700px){.att-cards{grid-template-columns:1fr}}
 
 .mt-row{gap:12px;min-height:56px}
@@ -2129,6 +2131,46 @@ var ACTIONS = {
   },
 
   /* Names for Google Drive links that appear in comments, notes, descriptions or handovers this person can see. */
+  /* Page titles for links in comments, notes, descriptions and handovers this person can see (cards show them). */
+  linkMeta: function (DB, r) {
+    var u = auth(DB, r.token), urls = (r.urls || []).slice(0, 12).map(String), out = {};
+    if (typeof UrlFetchApp === 'undefined' || !urls.length) return out;
+    var hay = DB.all('comments').filter(function (c) { var t = DB.get('tasks', c.taskId); return t && canSeeTask(DB, u, t); }).map(function (c) { return c.text; })
+      .concat(DB.all('tasks').filter(function (t) { return t.notes && canSeeTask(DB, u, t); }).map(function (t) { return t.notes; }))
+      .concat(DB.all('projects').filter(function (p) { return p.description && canSeeProject(u, p); }).map(function (p) { return p.description; }))
+      .concat(DB.all('handovers').map(function (h) { return h.notes || ''; })).join('\n');
+    var cache = null; try { cache = CacheService.getScriptCache(); } catch (e) { }
+    var dec = function (x) { return String(x).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0*39;|&apos;/g, "'").replace(/&#(\d+);/g, function (m, n) { return String.fromCharCode(Number(n)); }).replace(/&#x([0-9a-f]+);/gi, function (m, n) { return String.fromCharCode(parseInt(n, 16)); }).replace(/\s+/g, ' ').trim(); };
+    var BAD = /^(figma|log ?in|sign ?in|instagram|facebook|linkedin|google drive|google docs|google sheets|google slides|tiktok|just a moment\.*|access denied|403 forbidden|404.*|page not found|error)$/i;
+    var ask = [], askUrls = [];
+    urls.forEach(function (url) {
+      if (!/^https?:\/\/[^\s]+$/i.test(url) || url.length > 1500 || hay.indexOf(url) < 0) return;
+      var k = 'lm_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, url)), hit = cache && cache.get(k);
+      if (hit != null) { if (hit !== '-') out[url] = hit; return; }
+      var id = (url.match(/(?:drive|docs)\.google\.com\/.*?(?:folders\/|\/d\/|[?&]id=)([A-Za-z0-9_-]{10,})/) || [])[1];
+      if (id && typeof DriveApp !== 'undefined') {
+        var nm = ''; try { nm = DriveApp.getFolderById(id).getName(); } catch (e) { try { nm = DriveApp.getFileById(id).getName(); } catch (e2) { } }
+        if (cache) cache.put(k, nm || '-', 21600); if (nm) out[url] = nm; return;
+      }
+      ask.push({ url: url, muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: true, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; OrbitLinkPreview/1.0)', 'Accept-Language': 'en' } }); askUrls.push([url, k]);
+    });
+    if (ask.length) {
+      var res = []; try { res = UrlFetchApp.fetchAll(ask); } catch (e) { }
+      res.forEach(function (resp, i) {
+        var url = askUrls[i][0], k = askUrls[i][1], t = '';
+        try {
+          if (resp.getResponseCode() < 400) {
+            var h = resp.getContentText().slice(0, 300000);
+            var m = h.match(/<meta[^>]+(?:property|name)=["'](?:og:title|twitter:title)["'][^>]*content=["']([^"']+)["']/i) || h.match(/<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:title|twitter:title)["']/i) || h.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+            t = m ? dec(m[1]).slice(0, 140) : '';
+            if (BAD.test(t)) t = '';
+          }
+        } catch (e) { }
+        if (cache) cache.put(k, t || '-', t ? 21600 : 3600); if (t) out[url] = t;
+      });
+    }
+    return out;
+  },
   linkTitles: function (DB, r) {
     var u = auth(DB, r.token), ids = (r.ids || []).slice(0, 30).map(String), out = {};
     if (typeof DriveApp === 'undefined' || !ids.length) return out;
@@ -4060,19 +4102,19 @@ let lkTimer = 0;
 function resolveLinks() {
   clearTimeout(lkTimer);
   lkTimer = setTimeout(async () => {
-    const els = [...document.querySelectorAll('[data-lkid]')];
-    els.forEach(el => { const n = LINK_T[el.dataset.lkid]; if (n) { el.querySelector('.lk-t b').textContent = n; el.removeAttribute('data-lkid'); } });
-    const need = [...new Set(els.filter(el => el.isConnected && el.dataset.lkid).map(el => el.dataset.lkid))].filter(id => !LINK_ASKED[id]).slice(0, 30);
+    const els = [...document.querySelectorAll('[data-lku]')];
+    els.forEach(el => { const n = LINK_T[el.dataset.lku]; if (n) { const b = el.querySelector('.ac-t b'); if (b) b.textContent = n; el.removeAttribute('data-lku'); } });
+    const need = [...new Set(els.filter(el => el.isConnected && el.dataset.lku).map(el => el.dataset.lku))].filter(u => !LINK_ASKED[u]).slice(0, 12);
     if (!need.length || !API.live || !Session.token) return;
-    need.forEach(id => LINK_ASKED[id] = 1);
+    need.forEach(u => LINK_ASKED[u] = 1);
     try {
-      const got = await API.call('linkTitles', { ids: need });
-      let any = false; Object.keys(got || {}).forEach(id => { if (got[id]) { LINK_T[id] = got[id]; any = true; } });
+      const got = await API.call('linkMeta', { urls: need });
+      let any = false; Object.keys(got || {}).forEach(u => { if (got[u]) { LINK_T[u] = got[u]; any = true; } });
       if (any) { store.set('orbit_lt', LINK_T); resolveLinks(); }
     } catch (e) { }
   }, 250);
 }
-try { new MutationObserver(() => { if (document.querySelector('[data-lkid]')) resolveLinks(); }).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { }
+try { new MutationObserver(() => { if (document.querySelector('[data-lku]')) resolveLinks(); }).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { }
 function richText(text) { return linkText(text, mentionText); }
 /* Light formatting people type with the toolbar: **bold**, *italic*, __underline__ and "• " bullet lines. */
 function fmtText(html) {
@@ -4096,8 +4138,8 @@ function commentParts(c) {
 function linkCard(raw) {
   const L = linkInfo(raw); if (!L) return '';
   const href = /^www\./i.test(raw) ? 'https://' + raw : raw; let host = ''; try { host = new URL(href).hostname.replace(/^www\./, ''); } catch (e) { }
-  const title = L.kind === 'web' ? (L.title && L.title !== host ? L.title : host) : L.sub.replace(' · ', ' ');
-  return `<a class="att-card" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(href)}"><span class="ac-ic"><img src="${esc(L.ico)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('fb');this.parentNode.style.background='${L.bg}';this.remove()"><svg viewBox="0 0 24 24">${LK_G[L.g]}</svg></span><span class="ac-t"><b>${esc(title)}</b><small>${esc(host)}</small></span>${ic('ext', 's')}</a>`;
+  const known = LINK_T[href], title = known || (L.kind === 'web' ? (L.title && L.title !== host ? L.title : host) : L.sub.replace(' · ', ' '));
+  return `<a class="att-card" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(href)}"${known ? '' : ` data-lku="${esc(href)}"`}><span class="ac-ic"><img src="${esc(L.ico)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('fb');this.parentNode.style.background='${L.bg}';this.remove()"><svg viewBox="0 0 24 24">${LK_G[L.g]}</svg></span><span class="ac-t"><b>${esc(title)}</b><small>${esc(host)}</small></span>${ic('ext', 's')}</a>`;
 }
 function fileExtColor(name) {
   const ext = (String(name).split('.').pop() || 'FILE').slice(0, 4).toUpperCase();
@@ -4161,7 +4203,8 @@ function threadHtml(t, comments, pend) {
     }).join('');
     const P = commentParts(c);
     return `<div class="cmt ${mine ? 'mine' : ''} ${reply ? 'reply' : ''} ${pend.has(c.id) ? 'pending' : ''}" data-cid="${c.id}">${av(u, reply ? 'sm' : '')}<div style="flex:1;min-width:0">
-      <div class="bubble"><div class="who">${esc(u ? u.name : 'Former member')}<time title="${fullTime(c.createdAt)}">${pend.has(c.id) ? 'Sending…' : ago(c.createdAt)}${c.editedAt ? ' · edited' : ''}</time></div>
+      <div class="who out">${esc(u ? u.name : 'Former member')}<time title="${fullTime(c.createdAt)}">${pend.has(c.id) ? 'Sending…' : ago(c.createdAt)}${c.editedAt ? ' · edited' : ''}</time></div>
+      ${P.html || S.editingC === c.id ? `<div class="bubble">` : '<div class="bubble" hidden>'}
         ${S.editingC === c.id ? `<textarea class="cedit" id="cedit" rows="2" aria-label="Edit comment">${esc(c.text)}</textarea><div class="cedit-acts"><button class="btn plain" data-act="cancelEditC">Cancel</button><button class="btn primary sm" data-act="saveEditC" data-id="${c.id}">Save</button></div>` : (P.html ? `<div class="tx sel">${P.html}</div>` : '')}</div>${P.cards.length && S.editingC !== c.id ? `<div class="att-cards">${P.cards.join('')}</div>` : ''}
       <div class="cmt-acts">${chips}<button class="cmt-a" data-act="reactMenu" data-id="${c.id}" aria-label="React">${ic('smile', 's')}</button>
         <button class="cmt-a" data-act="replyTo" data-id="${reply ? c.parentId : c.id}">Reply</button>

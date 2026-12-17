@@ -31,7 +31,7 @@ function doPost(e) {
   var req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'Bad request.' }); }
   var lock = LockService.getScriptLock();
-  var readOnly = req.action === 'sync' || req.action === 'teams' || req.action === 'pushSummary' || req.action === 'vapidKey' || req.action === 'linkTitles';
+  var readOnly = req.action === 'sync' || req.action === 'teams' || req.action === 'pushSummary' || req.action === 'vapidKey' || req.action === 'linkTitles' || req.action === 'linkMeta';
   if (!readOnly) lock.waitLock(25000);
   try { SheetDB.reset(); return json_(coreHandle(SheetDB, req)); }
   finally { if (!readOnly) lock.releaseLock(); }
@@ -1238,6 +1238,46 @@ var ACTIONS = {
   },
 
   /* Names for Google Drive links that appear in comments, notes, descriptions or handovers this person can see. */
+  /* Page titles for links in comments, notes, descriptions and handovers this person can see (cards show them). */
+  linkMeta: function (DB, r) {
+    var u = auth(DB, r.token), urls = (r.urls || []).slice(0, 12).map(String), out = {};
+    if (typeof UrlFetchApp === 'undefined' || !urls.length) return out;
+    var hay = DB.all('comments').filter(function (c) { var t = DB.get('tasks', c.taskId); return t && canSeeTask(DB, u, t); }).map(function (c) { return c.text; })
+      .concat(DB.all('tasks').filter(function (t) { return t.notes && canSeeTask(DB, u, t); }).map(function (t) { return t.notes; }))
+      .concat(DB.all('projects').filter(function (p) { return p.description && canSeeProject(u, p); }).map(function (p) { return p.description; }))
+      .concat(DB.all('handovers').map(function (h) { return h.notes || ''; })).join('\n');
+    var cache = null; try { cache = CacheService.getScriptCache(); } catch (e) { }
+    var dec = function (x) { return String(x).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0*39;|&apos;/g, "'").replace(/&#(\d+);/g, function (m, n) { return String.fromCharCode(Number(n)); }).replace(/&#x([0-9a-f]+);/gi, function (m, n) { return String.fromCharCode(parseInt(n, 16)); }).replace(/\s+/g, ' ').trim(); };
+    var BAD = /^(figma|log ?in|sign ?in|instagram|facebook|linkedin|google drive|google docs|google sheets|google slides|tiktok|just a moment\.*|access denied|403 forbidden|404.*|page not found|error)$/i;
+    var ask = [], askUrls = [];
+    urls.forEach(function (url) {
+      if (!/^https?:\/\/[^\s]+$/i.test(url) || url.length > 1500 || hay.indexOf(url) < 0) return;
+      var k = 'lm_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, url)), hit = cache && cache.get(k);
+      if (hit != null) { if (hit !== '-') out[url] = hit; return; }
+      var id = (url.match(/(?:drive|docs)\.google\.com\/.*?(?:folders\/|\/d\/|[?&]id=)([A-Za-z0-9_-]{10,})/) || [])[1];
+      if (id && typeof DriveApp !== 'undefined') {
+        var nm = ''; try { nm = DriveApp.getFolderById(id).getName(); } catch (e) { try { nm = DriveApp.getFileById(id).getName(); } catch (e2) { } }
+        if (cache) cache.put(k, nm || '-', 21600); if (nm) out[url] = nm; return;
+      }
+      ask.push({ url: url, muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: true, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; OrbitLinkPreview/1.0)', 'Accept-Language': 'en' } }); askUrls.push([url, k]);
+    });
+    if (ask.length) {
+      var res = []; try { res = UrlFetchApp.fetchAll(ask); } catch (e) { }
+      res.forEach(function (resp, i) {
+        var url = askUrls[i][0], k = askUrls[i][1], t = '';
+        try {
+          if (resp.getResponseCode() < 400) {
+            var h = resp.getContentText().slice(0, 300000);
+            var m = h.match(/<meta[^>]+(?:property|name)=["'](?:og:title|twitter:title)["'][^>]*content=["']([^"']+)["']/i) || h.match(/<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:title|twitter:title)["']/i) || h.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+            t = m ? dec(m[1]).slice(0, 140) : '';
+            if (BAD.test(t)) t = '';
+          }
+        } catch (e) { }
+        if (cache) cache.put(k, t || '-', t ? 21600 : 3600); if (t) out[url] = t;
+      });
+    }
+    return out;
+  },
   linkTitles: function (DB, r) {
     var u = auth(DB, r.token), ids = (r.ids || []).slice(0, 30).map(String), out = {};
     if (typeof DriveApp === 'undefined' || !ids.length) return out;
