@@ -393,6 +393,35 @@ button.person:active{background:var(--fill-4)}
 .cmt.mine .bubble{background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
 .cmt.pending{opacity:.55}
 
+.cmt .tx b{font-weight:650}
+.tx-ul{margin:4px 0 2px;padding-left:20px;white-space:normal}
+.tx-ul li{margin:2px 0;white-space:pre-wrap}
+.att-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:8px}
+.att-card{display:flex;align-items:center;gap:10px;padding:9px 12px 9px 9px;border-radius:14px;background:var(--surface);box-shadow:inset 0 0 0 .5px var(--sep);color:var(--text);text-decoration:none;min-width:0;transition:background .2s,transform .25s var(--spring)}
+.att-card:hover{background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
+.att-card:active{transform:scale(.98)}
+.att-card .ac-ic{width:36px;height:36px;border-radius:10px;flex:none;display:grid;place-items:center;background:var(--fill-4);overflow:hidden}
+.att-card .ac-ic img{width:22px;height:22px}
+.att-card .ac-ic svg{display:none;width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.att-card .ac-ic.fb svg{display:block}
+.att-card .ac-ic.ft{color:#fff;font-size:10.5px;font-weight:700;letter-spacing:.2px}
+.att-card .ac-t{display:flex;flex-direction:column;min-width:0;flex:1}
+.att-card .ac-t b{font-size:14px;font-weight:600;letter-spacing:-.15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.att-card .ac-t small{font-size:12px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.att-card>.i,.att-card>svg:last-child{flex:none;color:var(--text-3);width:16px;height:16px}
+.att-card.up{opacity:.8}
+.composer .cmp-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.cmp-tools{display:flex;align-items:center;gap:2px;padding:0 6px}
+.cmp-tools button,.cmp-tools .cmp-att{width:30px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text-2);font-size:15px;cursor:pointer;background:none;border:0}
+.cmp-tools button:hover,.cmp-tools .cmp-att:hover{background:var(--fill-4);color:var(--text)}
+.cmp-sep{width:.5px;height:18px;background:var(--sep);margin:0 4px}
+.cmp-files{margin:0}
+.cmp-f{position:relative;display:block;min-width:0}
+.cmp-f .att-card{padding-right:34px}
+.cmp-x{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--fill-4);color:var(--text-2);border:0}
+.composer{align-items:flex-start}
+@media (max-width:700px){.att-cards{grid-template-columns:1fr}}
+
 .mt-row{gap:12px;min-height:56px}
 .mt-row .mt-time{display:flex;flex-direction:column;align-items:flex-start;width:58px;flex:none;font-size:15px;line-height:1.25;padding-right:10px;box-sizing:border-box;border-right:3px solid var(--accent);align-self:stretch;justify-content:center}
 .mt-row .mt-time b{font-weight:600;letter-spacing:-.2px}
@@ -1113,7 +1142,7 @@ var TABLES = {
   sessions:   ['id','userId','createdAt','lastSeen'],
   projects:   ['id','teamId','name','color','icon','description','ownerId','status','due','createdBy','createdAt','updatedAt','archived','stages','shareTeams','access','members','managers'],
   tasks:      ['id','teamId','projectId','parentId','title','notes','status','priority','assignees','due','createdBy','createdAt','updatedAt','completedAt','order','attachments','repeat','nextId','repeatOn','subStages'],
-  comments:   ['id','teamId','taskId','userId','text','createdAt','parentId','reactions','editedAt'],
+  comments:   ['id','teamId','taskId','userId','text','createdAt','parentId','reactions','editedAt','files'],
   activity:   ['id','teamId','userId','type','refId','text','targets','createdAt'],
   settings:   ['id','value','updatedAt'],
   handovers:  ['id','teamId','fromId','toId','title','startDate','endDate','notes','projects','tasks','status','ackAt','createdAt','updatedAt'],
@@ -1121,7 +1150,7 @@ var TABLES = {
   calfeeds:   ['id','userId','key','mode','events','syncedAt','createdAt','diag'],
   meetings:   ['id','teamId','by','title','start','end','loc','link','people','createdAt','updatedAt']
 };
-var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1, people: 1 };
+var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1, people: 1, files: 1 };
 var REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅', '🙏', '🔥'];
 var DEFAULT_STAGES = [
   { id: 'todo', name: 'To Do', color: 'gray' }, { id: 'doing', name: 'In Progress', color: 'blue' },
@@ -1823,11 +1852,13 @@ var ACTIONS = {
 
   addComment: function (DB, r) {
     var u = auth(DB, r.token), t = taskOrFail(DB, u, r.taskId), text = str(r.text, 4000);
-    if (!text) fail('Write a comment first.');
+    var files = (Array.isArray(r.files) ? r.files : []).slice(0, 10).filter(function (f) { return f && (/^https:\/\//.test(str(f.url)) || (typeof DriveApp === 'undefined' && /^data:/.test(String(f.url)))); })
+      .map(function (f) { return { id: str(f.id, 40) || uid('f'), name: str(f.name, 120) || 'file', type: str(f.type, 100), size: Number(f.size) || 0, url: /^data:/.test(String(f.url)) ? String(f.url) : str(f.url, 500) }; });
+    if (!text && !files.length) fail('Write a comment first.');
     if (r.id && DB.get('comments', r.id)) return DB.get('comments', r.id);
     var parent = r.parentId ? DB.get('comments', r.parentId) : null;
     if (parent && parent.parentId) parent = DB.get('comments', parent.parentId) || parent;
-    var c = { id: cleanId(r.id, 'c'), teamId: t.teamId, taskId: t.id, userId: u.id, text: text, createdAt: nowISO(), parentId: parent ? parent.id : '', reactions: {} };
+    var c = { id: cleanId(r.id, 'c'), teamId: t.teamId, taskId: t.id, userId: u.id, text: text, createdAt: nowISO(), parentId: parent ? parent.id : '', reactions: {}, files: files };
     DB.insert('comments', c);
     var mentioned = (Array.isArray(r.mentions) ? r.mentions : []).filter(function (id) {
       var x = DB.get('users', id); return x && x.id !== u.id && x.status === 'active' && canSeeTask(DB, x, t);
@@ -1857,7 +1888,7 @@ var ACTIONS = {
     var u = auth(DB, r.token), c = DB.get('comments', r.id), text = str(r.text, 4000);
     if (!c) fail('That comment no longer exists.');
     if (c.userId !== u.id) fail('You can only edit your own comments.');
-    if (!text) fail('A comment can’t be empty. Delete it instead.');
+    if (!text && !listOf(c.files).length) fail('A comment can’t be empty. Delete it instead.');
     DB.update('comments', c.id, { text: text, editedAt: nowISO() });
     return DB.get('comments', c.id);
   },
@@ -1880,6 +1911,7 @@ var ACTIONS = {
     var saved = DB.saveFile(name, str(r.type, 100) || 'application/octet-stream', data);
     var att = { id: uid('f'), name: name, type: str(r.type, 100), size: Number(r.size) || Math.round(data.length * 0.75),
       url: saved.url, fileId: saved.fileId || '', by: u.id, at: nowISO() };
+    if (r.forComment) return att;
     var list = (t.attachments || []).concat([att]);
     DB.update('tasks', t.id, { attachments: list, updatedAt: nowISO() });
     log(DB, u, t.teamId, 'file', t.id, 'attached ' + name + ' to “' + t.title + '”', [t.createdBy].concat(t.assignees || []));
@@ -2327,6 +2359,7 @@ const IC = {
   phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M11 18h2',
   today: 'M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z M4 10h16 M8 2v4 M16 2v4 M12 14h.01',
   flag: 'M5 21V4 M5 4h11l-2 4 2 4H5',
+  ext: 'M14 4h6v6 M20 4l-9 9 M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4',
   clip: 'M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48',
   bubble: 'M21 12a8 8 0 0 1-11.6 7.14L4 20l1-4.4A8 8 0 1 1 21 12z',
   x: 'M6 6l12 12M18 6L6 18',
@@ -2776,7 +2809,7 @@ function applyLocal(o) {
     case 'addComment': {
       if (D().comments.find(c => c.id === o.id)) break;
       const t = taskById(o.taskId);
-      D().comments.push({ id: o.id, teamId: t ? t.teamId : '', taskId: o.taskId, userId: me().id, text: o.text, createdAt: now, parentId: o.parentId || '', reactions: {} }); break;
+      D().comments.push({ id: o.id, teamId: t ? t.teamId : '', taskId: o.taskId, userId: me().id, text: o.text, createdAt: now, parentId: o.parentId || '', reactions: {}, files: o.files || [] }); break;
     }
     case 'deleteComment': S.data.comments = D().comments.filter(c => c.id !== o.id && c.parentId !== o.id); break;
     case 'editComment': { const c = D().comments.find(x => x.id === o.id); if (c) { c.text = o.text; c.editedAt = now; } break; }
@@ -3946,7 +3979,9 @@ function inspectorHtml(t) {
       <div class="thread" id="thread">${threadHtml(t, comments, pend) || '<p class="sub" style="margin:0 6px;font-size:15px;letter-spacing:-.23px">No comments yet. Ask a question or share an update.</p>'}</div>
       <p class="meta-line">Created by ${esc(creator ? creator.name : 'someone')} · ${fullTime(t.createdAt)}${t.completedAt ? '<br>Completed ' + fullTime(t.completedAt) : ''}</p>
     </div>
-${S.replyTo && comments.find(c => c.id === S.replyTo) ? replyBar(comments.find(c => c.id === S.replyTo)) : ''}<div class="mention-pop" id="mpop" hidden></div><div class="composer"><textarea id="cmt" rows="1" placeholder="${S.replyTo ? 'Write a reply' : 'Write a comment'}" aria-label="Write a comment" data-enter-send="1" data-id="${t.id}"></textarea>
+${S.replyTo && comments.find(c => c.id === S.replyTo) ? replyBar(comments.find(c => c.id === S.replyTo)) : ''}<div class="mention-pop" id="mpop" hidden></div><div class="composer"><div class="cmp-main">${(S.cFiles || []).length ? `<div class="att-cards cmp-files">${S.cFiles.map(f => `<span class="cmp-f">${fileCard(f)}<button class="cmp-x" data-act="unattachC" data-f="${f.id}" aria-label="Remove ${esc(f.name)}">${ic('x', 's')}</button></span>`).join('')}</div>` : ''}
+  <textarea id="cmt" rows="1" placeholder="${S.replyTo ? 'Write a reply' : 'Write a comment'}" aria-label="Write a comment" data-enter-send="1" data-id="${t.id}"></textarea>
+  <div class="cmp-tools" role="toolbar" aria-label="Formatting"><button type="button" data-fmt="b" aria-label="Bold"><b>B</b></button><button type="button" data-fmt="i" aria-label="Italic"><i>I</i></button><button type="button" data-fmt="u" aria-label="Underline"><u>U</u></button><button type="button" data-fmt="ul" aria-label="Bullet list">${ic('list', 's')}</button><span class="cmp-sep"></span><label class="cmp-att" aria-label="Attach a file">${ic('clip', 's')}<input type="file" hidden multiple data-change="attachC" data-id="${t.id}"></label></div></div>
       <button class="circle tint" data-act="sendComment" data-id="${t.id}" aria-label="Send comment">${ic('up')}</button></div>`;
 }
 /* @mentions: people who can see this task. */
@@ -4039,6 +4074,40 @@ function resolveLinks() {
 }
 try { new MutationObserver(() => { if (document.querySelector('[data-lkid]')) resolveLinks(); }).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { }
 function richText(text) { return linkText(text, mentionText); }
+/* Light formatting people type with the toolbar: **bold**, *italic*, __underline__ and "• " bullet lines. */
+function fmtText(html) {
+  const inl = h => h.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<b>$1</b>').replace(/__(?=\S)([\s\S]*?\S)__/g, '<u>$1</u>').replace(/(^|[^*\w])\*(?=\S)([^*\n]*?\S)\*(?!\*)/g, '$1<i>$2</i>');
+  const out = []; let list = null;
+  html.split('\n').forEach(line => {
+    const m = line.match(/^\s*(?:•|-)\s+(.*)$/);
+    if (m) { if (!list) { list = []; out.push(list); } list.push(inl(m[1])); }
+    else { list = null; out.push(inl(line)); }
+  });
+  let h = '';
+  out.forEach((x, i) => { if (Array.isArray(x)) h += '<ul class="tx-ul">' + x.map(li => '<li>' + li + '</li>').join('') + '</ul>'; else h += x + (i < out.length - 1 && !Array.isArray(out[i + 1]) ? '\n' : ''); });
+  return h;
+}
+/* A comment: the words in the bubble, its links and files as cards underneath. */
+function commentParts(c) {
+  const links = []; const t = String(c.text || '').replace(LINK_RE, m => { let url = m; const tail = (url.match(/[.,;:!?)\]'"]+$/) || [''])[0]; if (tail && !(tail[0] === ')' && url.includes('('))) url = url.slice(0, url.length - tail.length); links.push(url); return m.slice(url.length); });
+  const body = t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return { html: body ? fmtText(mentionText(body)) : '', cards: [...new Set(links)].map(linkCard).concat((Array.isArray(c.files) ? c.files : []).map(fileCard)) };
+}
+function linkCard(raw) {
+  const L = linkInfo(raw); if (!L) return '';
+  const href = /^www\./i.test(raw) ? 'https://' + raw : raw; let host = ''; try { host = new URL(href).hostname.replace(/^www\./, ''); } catch (e) { }
+  const title = L.kind === 'web' ? (L.title && L.title !== host ? L.title : host) : L.sub.replace(' · ', ' ');
+  return `<a class="att-card" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(href)}"><span class="ac-ic"><img src="${esc(L.ico)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('fb');this.parentNode.style.background='${L.bg}';this.remove()"><svg viewBox="0 0 24 24">${LK_G[L.g]}</svg></span><span class="ac-t"><b>${esc(title)}</b><small>${esc(host)}</small></span>${ic('ext', 's')}</a>`;
+}
+function fileExtColor(name) {
+  const ext = (String(name).split('.').pop() || 'FILE').slice(0, 4).toUpperCase();
+  return [ext, /PDF/.test(ext) ? 'red' : /DOC|TXT|RTF|PAGE/.test(ext) ? 'blue' : /XLS|CSV|NUMB/.test(ext) ? 'green' : /PPT|KEY/.test(ext) ? 'orange' : /PNG|JPG|JPEG|GIF|HEIC|WEBP|SVG/.test(ext) ? 'purple' : /ZIP|RAR|7Z/.test(ext) ? 'gray' : 'indigo'];
+}
+function fileCard(f) {
+  const [ext, col] = fileExtColor(f.name);
+  if (f.uploading) return `<div class="att-card up"><span class="ac-ic ft" style="background:${cvar(col)}">${esc(ext)}</span><span class="ac-t"><b>${esc(f.name)}</b><small>Uploading…</small></span><span class="spin"></span></div>`;
+  return `<a class="att-card" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer"><span class="ac-ic ft" style="background:${cvar(col)}">${esc(ext)}</span><span class="ac-t"><b>${esc(f.name)}</b><small>${fileSize(f.size || 0)}</small></span>${ic('ext', 's')}</a>`;
+}
 function mentionText(text) {
   let h = esc(text);
   const us = D().users.filter(u => u.name).slice().sort((a, b) => b.name.length - a.name.length);
@@ -4090,9 +4159,10 @@ function threadHtml(t, comments, pend) {
       const who = re[k].map(id => { const x = userById(id); return x ? firstName(x.name) : ''; }).filter(Boolean).join(', ');
       return `<button class="rx ${re[k].includes(me().id) ? 'on' : ''}" data-act="react" data-id="${c.id}" data-e="${k}" title="${esc(who)}">${k}<span class="tnum">${re[k].length}</span></button>`;
     }).join('');
+    const P = commentParts(c);
     return `<div class="cmt ${mine ? 'mine' : ''} ${reply ? 'reply' : ''} ${pend.has(c.id) ? 'pending' : ''}" data-cid="${c.id}">${av(u, reply ? 'sm' : '')}<div style="flex:1;min-width:0">
       <div class="bubble"><div class="who">${esc(u ? u.name : 'Former member')}<time title="${fullTime(c.createdAt)}">${pend.has(c.id) ? 'Sending…' : ago(c.createdAt)}${c.editedAt ? ' · edited' : ''}</time></div>
-        ${S.editingC === c.id ? `<textarea class="cedit" id="cedit" rows="2" aria-label="Edit comment">${esc(c.text)}</textarea><div class="cedit-acts"><button class="btn plain" data-act="cancelEditC">Cancel</button><button class="btn primary sm" data-act="saveEditC" data-id="${c.id}">Save</button></div>` : `<div class="tx sel">${richText(c.text)}</div>`}</div>
+        ${S.editingC === c.id ? `<textarea class="cedit" id="cedit" rows="2" aria-label="Edit comment">${esc(c.text)}</textarea><div class="cedit-acts"><button class="btn plain" data-act="cancelEditC">Cancel</button><button class="btn primary sm" data-act="saveEditC" data-id="${c.id}">Save</button></div>` : (P.html ? `<div class="tx sel">${P.html}</div>` : '')}</div>${P.cards.length && S.editingC !== c.id ? `<div class="att-cards">${P.cards.join('')}</div>` : ''}
       <div class="cmt-acts">${chips}<button class="cmt-a" data-act="reactMenu" data-id="${c.id}" aria-label="React">${ic('smile', 's')}</button>
         <button class="cmt-a" data-act="replyTo" data-id="${reply ? c.parentId : c.id}">Reply</button>
         ${mine ? `<button class="cmt-a" data-act="editC" data-id="${c.id}">Edit</button>` : ''}
@@ -4338,8 +4408,9 @@ const ACT = {
   editC(el) { S.editingC = el.dataset.id; renderInsp(); setTimeout(() => { const b = $('#cedit'); if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } }, 30); },
   cancelEditC() { S.editingC = null; renderInsp(); },
   saveEditC(el) {
-    const b = $('#cedit'), v = b ? b.value.trim() : ''; if (!v) { toast('A comment can’t be empty. Delete it instead.', true); return; }
-    const c = D().comments.find(x => x.id === el.dataset.id); S.editingC = null;
+    const b = $('#cedit'), v = b ? b.value.trim() : '', c = D().comments.find(x => x.id === el.dataset.id);
+    if (!v && !(c && (c.files || []).length)) { toast('A comment can’t be empty. Delete it instead.', true); return; }
+    S.editingC = null;
     if (c && c.text !== v) op({ action: 'editComment', id: c.id, text: v });
     renderInsp();
   },
@@ -4555,11 +4626,13 @@ const ACT = {
   },
   addCard(el) { S.addingCol = el.dataset.s; render(); setTimeout(() => $('#addcol') && $('#addcol').focus(), 0); },
   sendComment(el) {
-    const box = $('#cmt'); const v = box.value.trim(); if (!v) return;
-    box.value = ''; autosize(); const mp = $('#mpop'); if (mp) mp.hidden = true;
+    const box = $('#cmt'); const v = box.value.trim(), files = (S.cFiles || []);
+    if (files.some(f => f.uploading)) { toast('Wait a moment, the file is still uploading.'); return; }
+    if (!v && !files.length) return;
+    S.cFiles = []; box.value = ''; autosize(); const mp = $('#mpop'); if (mp) mp.hidden = true;
     const parentId = S.replyTo; S.replyTo = null;
     const t = taskById(el.dataset.id);
-    op({ action: 'addComment', id: uidC('c'), taskId: el.dataset.id, text: v, parentId: parentId || '', mentions: t ? mentionsIn(v, t) : [] });
+    op({ action: 'addComment', id: uidC('c'), taskId: el.dataset.id, text: v, parentId: parentId || '', mentions: t ? mentionsIn(v, t) : [], files: files.map(f => ({ id: f.id, name: f.name, type: f.type, size: f.size, url: f.url })) });
     renderInsp();
     const is = $('#iscroll'); if (is && !parentId) is.scrollTo({ top: is.scrollHeight, behavior: 'smooth' });
     setTimeout(() => $('#cmt') && $('#cmt').focus(), 0);
@@ -4603,6 +4676,23 @@ const ACT = {
       renderInsp(); render({ soft: true });
     }
   },
+  async attachC(el) {
+    const files = [...el.files]; el.value = '';
+    const limit = API.live ? 10 * 1048576 : 1.5 * 1048576, taskId = el.dataset.id;
+    S.cFiles = S.cFiles || [];
+    for (const f of files) {
+      if (f.size > limit) { toast(`${f.name} is larger than ${API.live ? '10 MB' : '1.5 MB (demo limit)'}.`, true); continue; }
+      const tmp = { id: uidC('f'), name: f.name, size: f.size, type: f.type, uploading: true };
+      S.cFiles.push(tmp); keepDraft(() => renderInsp());
+      try {
+        const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
+        const att = await API.call('upload', { taskId, name: f.name, type: f.type, size: f.size, data, forComment: true });
+        S.cFiles = S.cFiles.map(x => x.id === tmp.id ? { id: att.id, name: att.name, type: att.type, size: att.size, url: att.url } : x);
+      } catch (e) { S.cFiles = S.cFiles.filter(x => x.id !== tmp.id); toast(e.message, true); }
+      keepDraft(() => renderInsp());
+    }
+  },
+  unattachC(el) { S.cFiles = (S.cFiles || []).filter(f => f.id !== el.dataset.f); keepDraft(() => renderInsp()); },
   async removeFile(el) {
     if (!await confirmBox({ title: 'Remove this file?', msg: 'It will be removed from the task for everyone.', ok: 'Remove', danger: true })) return;
     op({ action: 'removeAttachment', taskId: el.dataset.id, attId: el.dataset.f }); render();
@@ -5890,6 +5980,35 @@ document.addEventListener('input', e => {
   if (t.id === 'cmt') mentionCheck(t);
 });
 document.addEventListener('focusout', e => { if (e.target.id === 'addcol' && !e.target.value.trim()) setTimeout(() => { if (S.addingCol) { S.addingCol = null; render(); } }, 150); });
+/* Re-render the task panel without losing what is typed in the comment box. */
+function keepDraft(fn) { const b = $('#cmt'), v = b ? b.value : '', a = b ? b.selectionStart : 0, z = b ? b.selectionEnd : 0, f = b && document.activeElement === b; fn(); const n = $('#cmt'); if (n && v) { n.value = v; autosize(); if (f) { n.focus(); n.setSelectionRange(a, z); } } }
+function fmtApply(box, k) {
+  const v = box.value, a = box.selectionStart, z = box.selectionEnd;
+  if (k === 'ul') {
+    const ls = v.lastIndexOf('\n', a - 1) + 1, le = v.indexOf('\n', z) < 0 ? v.length : v.indexOf('\n', z);
+    const lines = v.slice(ls, le).split('\n'), on = lines.every(l => /^\s*(•|-)\s/.test(l));
+    const nl = lines.map(l => on ? l.replace(/^\s*(•|-)\s+/, '') : '• ' + l).join('\n');
+    box.value = v.slice(0, ls) + nl + v.slice(le); const p = ls + nl.length; box.setSelectionRange(p, p);
+  } else {
+    const m = { b: '**', i: '*', u: '__' }[k], sel = v.slice(a, z);
+    if (sel && v.slice(a - m.length, a) === m && v.slice(z, z + m.length) === m) { box.value = v.slice(0, a - m.length) + sel + v.slice(z + m.length); box.setSelectionRange(a - m.length, z - m.length); }
+    else { box.value = v.slice(0, a) + m + sel + m + v.slice(z); if (sel) box.setSelectionRange(a + m.length, z + m.length); else box.setSelectionRange(a + m.length, a + m.length); }
+  }
+  box.focus(); autosize(); Motion.haptic && Motion.haptic();
+}
+document.addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('.cmp-tools [data-fmt]')) e.preventDefault(); });
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.cmp-tools [data-fmt]'); if (!b) return; const box = $('#cmt'); if (box) fmtApply(box, b.dataset.fmt); });
+/* In a bullet list, a new line starts with a bullet; an empty bullet ends the list. */
+document.addEventListener('keydown', e => {
+  const box = e.target; if (box.id !== 'cmt' || e.key !== 'Enter' || e.isComposing) return;
+  const desktopSend = innerWidth >= 1024 && !e.shiftKey; if (desktopSend) return;
+  const v = box.value, a = box.selectionStart, ls = v.lastIndexOf('\n', a - 1) + 1, line = v.slice(ls, a);
+  if (!/^\s*(•|-)\s/.test(line)) return;
+  e.preventDefault();
+  if (/^\s*(•|-)\s*$/.test(line)) { box.value = v.slice(0, ls) + v.slice(a); box.setSelectionRange(ls, ls); }
+  else { box.value = v.slice(0, a) + '\n• ' + v.slice(box.selectionEnd); box.setSelectionRange(a + 3, a + 3); }
+  autosize();
+}, true);
 function autosize() { $$('.ttl-edit, #cmt').forEach(t => { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, t.id === 'cmt' ? 140 : 400) + 'px'; }); }
 document.addEventListener('scroll', e => { if (e.target.id === 'iscroll') { const bar = $('#insp .insp-bar'), ttl = $('#ttl'); if (bar) bar.classList.toggle('scrolled', e.target.scrollTop > (ttl ? ttl.offsetHeight - 6 : 30)); return; }
   if (e.target.id === 'sc') { const nb = $('#nav'); if (!nb) return; const on = e.target.scrollTop > 34;

@@ -251,7 +251,7 @@ var TABLES = {
   sessions:   ['id','userId','createdAt','lastSeen'],
   projects:   ['id','teamId','name','color','icon','description','ownerId','status','due','createdBy','createdAt','updatedAt','archived','stages','shareTeams','access','members','managers'],
   tasks:      ['id','teamId','projectId','parentId','title','notes','status','priority','assignees','due','createdBy','createdAt','updatedAt','completedAt','order','attachments','repeat','nextId','repeatOn','subStages'],
-  comments:   ['id','teamId','taskId','userId','text','createdAt','parentId','reactions','editedAt'],
+  comments:   ['id','teamId','taskId','userId','text','createdAt','parentId','reactions','editedAt','files'],
   activity:   ['id','teamId','userId','type','refId','text','targets','createdAt'],
   settings:   ['id','value','updatedAt'],
   handovers:  ['id','teamId','fromId','toId','title','startDate','endDate','notes','projects','tasks','status','ackAt','createdAt','updatedAt'],
@@ -259,7 +259,7 @@ var TABLES = {
   calfeeds:   ['id','userId','key','mode','events','syncedAt','createdAt','diag'],
   meetings:   ['id','teamId','by','title','start','end','loc','link','people','createdAt','updatedAt']
 };
-var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1, people: 1 };
+var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1, people: 1, files: 1 };
 var REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅', '🙏', '🔥'];
 var DEFAULT_STAGES = [
   { id: 'todo', name: 'To Do', color: 'gray' }, { id: 'doing', name: 'In Progress', color: 'blue' },
@@ -961,11 +961,13 @@ var ACTIONS = {
 
   addComment: function (DB, r) {
     var u = auth(DB, r.token), t = taskOrFail(DB, u, r.taskId), text = str(r.text, 4000);
-    if (!text) fail('Write a comment first.');
+    var files = (Array.isArray(r.files) ? r.files : []).slice(0, 10).filter(function (f) { return f && (/^https:\/\//.test(str(f.url)) || (typeof DriveApp === 'undefined' && /^data:/.test(String(f.url)))); })
+      .map(function (f) { return { id: str(f.id, 40) || uid('f'), name: str(f.name, 120) || 'file', type: str(f.type, 100), size: Number(f.size) || 0, url: /^data:/.test(String(f.url)) ? String(f.url) : str(f.url, 500) }; });
+    if (!text && !files.length) fail('Write a comment first.');
     if (r.id && DB.get('comments', r.id)) return DB.get('comments', r.id);
     var parent = r.parentId ? DB.get('comments', r.parentId) : null;
     if (parent && parent.parentId) parent = DB.get('comments', parent.parentId) || parent;
-    var c = { id: cleanId(r.id, 'c'), teamId: t.teamId, taskId: t.id, userId: u.id, text: text, createdAt: nowISO(), parentId: parent ? parent.id : '', reactions: {} };
+    var c = { id: cleanId(r.id, 'c'), teamId: t.teamId, taskId: t.id, userId: u.id, text: text, createdAt: nowISO(), parentId: parent ? parent.id : '', reactions: {}, files: files };
     DB.insert('comments', c);
     var mentioned = (Array.isArray(r.mentions) ? r.mentions : []).filter(function (id) {
       var x = DB.get('users', id); return x && x.id !== u.id && x.status === 'active' && canSeeTask(DB, x, t);
@@ -995,7 +997,7 @@ var ACTIONS = {
     var u = auth(DB, r.token), c = DB.get('comments', r.id), text = str(r.text, 4000);
     if (!c) fail('That comment no longer exists.');
     if (c.userId !== u.id) fail('You can only edit your own comments.');
-    if (!text) fail('A comment can’t be empty. Delete it instead.');
+    if (!text && !listOf(c.files).length) fail('A comment can’t be empty. Delete it instead.');
     DB.update('comments', c.id, { text: text, editedAt: nowISO() });
     return DB.get('comments', c.id);
   },
@@ -1018,6 +1020,7 @@ var ACTIONS = {
     var saved = DB.saveFile(name, str(r.type, 100) || 'application/octet-stream', data);
     var att = { id: uid('f'), name: name, type: str(r.type, 100), size: Number(r.size) || Math.round(data.length * 0.75),
       url: saved.url, fileId: saved.fileId || '', by: u.id, at: nowISO() };
+    if (r.forComment) return att;
     var list = (t.attachments || []).concat([att]);
     DB.update('tasks', t.id, { attachments: list, updatedAt: nowISO() });
     log(DB, u, t.teamId, 'file', t.id, 'attached ' + name + ' to “' + t.title + '”', [t.createdBy].concat(t.assignees || []));
