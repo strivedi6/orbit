@@ -413,6 +413,8 @@ button.person:active{background:var(--fill-4)}
 .att-card>.i,.att-card>svg:last-child{flex:none;color:var(--text-3);width:16px;height:16px}
 .att-card.up{opacity:.8}
 .composer .cmp-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.composer .cmp-main textarea{flex:none;width:100%;max-height:none;box-sizing:border-box}
+#cedit{max-height:none;resize:none}
 .cmp-tools{display:flex;align-items:center;gap:2px;padding:0 6px}
 .cmp-tools button,.cmp-tools .cmp-att{width:30px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text-2);font-size:15px;cursor:pointer;background:none;border:0}
 .cmp-tools button:hover,.cmp-tools .cmp-att:hover{background:var(--fill-4);color:var(--text)}
@@ -6021,7 +6023,7 @@ document.addEventListener('input', e => {
   if (t.dataset.input === 'search') { S.q = t.value.trim(); renderContent(); }
   if (t.dataset.input === 'peopleSearch') { S.pq = t.value; const pos = t.selectionStart; renderContent(); const n = $('#pp-q'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (x) { } } }
   if (t.dataset.input === 'search2') { S.q = t.value.trim(); const r = $('#results'); if (r) r.innerHTML = S.q ? searchResultsHtml(S.q, true) : ''; }
-  if (t.classList.contains('ttl-edit') || t.id === 'cmt') autosize();
+  if (t.classList.contains('ttl-edit') || t.id === 'cmt' || t.id === 'cedit') autosize();
   if (t.id === 'cmt') mentionCheck(t);
 });
 document.addEventListener('focusout', e => { if (e.target.id === 'addcol' && !e.target.value.trim()) setTimeout(() => { if (S.addingCol) { S.addingCol = null; render(); } }, 150); });
@@ -6069,7 +6071,10 @@ document.addEventListener('keydown', e => {
   else { const pre = '\n' + (bu ? bu[1] + '• ' : nu[1] + (Number(nu[2]) + 1) + nu[3] + ' '); box.value = v.slice(0, a) + pre + v.slice(box.selectionEnd); box.setSelectionRange(a + pre.length, a + pre.length); }
   autosize();
 }, true);
-function autosize() { $$('.ttl-edit, #cmt').forEach(t => { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, t.id === 'cmt' ? 140 : 400) + 'px'; }); }
+function autosize() { $$('.ttl-edit, #cmt, #cedit').forEach(t => {
+  // the comment boxes grow up to 5 lines, then scroll
+  let max = 400; if (t.id !== 'ttl' && !t.classList.contains('ttl-edit')) { const cs = getComputedStyle(t), lh = parseFloat(cs.lineHeight) || 20; max = Math.round(lh * 5 + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 1); }
+  t.style.height = 'auto'; const h = Math.min(t.scrollHeight + 1, max); t.style.height = h + 'px'; t.style.overflowY = t.scrollHeight + 1 > max ? 'auto' : 'hidden'; }); }
 document.addEventListener('scroll', e => { if (e.target.id === 'iscroll') { const bar = $('#insp .insp-bar'), ttl = $('#ttl'); if (bar) bar.classList.toggle('scrolled', e.target.scrollTop > (ttl ? ttl.offsetHeight - 6 : 30)); return; }
   if (e.target.id === 'sc') { const nb = $('#nav'); if (!nb) return; const on = e.target.scrollTop > 34;
   if (on && !nb.classList.contains('scrolled') && innerWidth >= 1024) { // line the small title up with the page content
