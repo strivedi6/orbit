@@ -438,6 +438,9 @@ button.person:active{background:var(--fill-4)}
 .mt-now{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
 .mt-join{text-decoration:none;flex:none}
 .mt-row.orb{cursor:pointer}
+.rep-more{display:flex;align-items:center;gap:6px;width:100%;padding:7px 16px 9px 50px;font-size:13px;font-weight:500;color:var(--accent);background:none;border:0;border-top:.5px solid var(--sep);cursor:pointer;text-align:left}
+.rep-more:hover{background:var(--fill-4)}
+.rep-more.kb{padding:4px 10px 10px;border:0;margin-top:-4px}
 .mt-row.orb .mt-time{border-color:var(--orange)}
 .mt-head{display:flex;align-items:baseline;gap:12px;white-space:nowrap}
 .mt-head>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -3523,6 +3526,22 @@ function filtered(list) {
     && (!f.prio.length || f.prio.includes(t.priority || 'none')));
 }
 const FINE = matchMedia('(pointer: fine)').matches;
+/* Finished copies of a repeating task pile up; show only the latest one with a "N earlier" toggle. */
+function repSeries(list) {
+  const key = t => [t.projectId || '', t.parentId || '', String(t.title).trim().toLowerCase(), t.repeat].join('|');
+  const when = t => (t.due || '') + '|' + (t.completedAt || t.createdAt || '');
+  const groups = {}; list.forEach(t => { if (t.repeat && isDone(t)) (groups[key(t)] = groups[key(t)] || []).push(t); });
+  const out = [];
+  list.forEach(t => {
+    const g = t.repeat && isDone(t) ? groups[key(t)] : null;
+    if (!g || g.length < 2) { out.push({ t }); return; }
+    const sorted = g.slice().sort((a, b) => when(a) < when(b) ? 1 : -1), k = key(t), open = !!(S.repOpen || {})[k];
+    if (t !== sorted[0] && !open) return;
+    if (t === sorted[0]) { out.push({ t, more: sorted.length - 1, k, open }); if (open) sorted.slice(1).forEach(x => out.push({ t: x, earlier: true })); }
+  });
+  return out;
+}
+const repMoreRow = (x, inBoard) => `<button class="rep-more ${inBoard ? 'kb' : ''}" data-act="repMore" data-k="${esc(x.k)}">${ic(x.open ? 'chevU' : 'chevD', 'xs')}${x.open ? 'Hide' : 'Show'} ${x.more} earlier ${x.more === 1 ? 'one' : 'ones'}</button>`;
 function listHtml(p) {
   const all = filtered(topTasks(p.id)).sort((a, b) => a.order - b.order), pend = Outbox.pendingIds();
   const stages = stageList(p), first = stages[0].id, g = 'st:' + p.id;
@@ -3533,7 +3552,7 @@ function listHtml(p) {
     const st = sg.id, list = inStage(st), o = accOpen(g, st, def);
     if (pfCount() && !list.length) return '';
     return `<button class="sec-h ${o ? '' : 'closed'}" data-act="acc" data-g="${g}" data-k="${st}" data-lcol="${st}" aria-expanded="${o}">${ic('chevD', 's')}<span class="dot" style="background:${cvar(sg.color)}"></span>${esc(sg.name)}<span class="n tnum">${list.length}</span></button>
-      ${accPanel(g, st, o, `<div class="menu" data-lcol="${st}">${list.map(t => taskRow(t, { pend, expand: true, cells: true })).join('')}
+      ${accPanel(g, st, o, `<div class="menu" data-lcol="${st}">${repSeries(list).map(x => taskRow(x.t, { pend, expand: true, cells: true }) + (x.more ? repMoreRow(x) : '')).join('')}
         ${st !== 'done' ? `<div class="addrow">${ic('plus')}<input id="add-${st}" placeholder="Add a task" data-enter="quickAdd" data-s="${st}" aria-label="Add a task to ${esc(sg.name)}"></div>` : (list.length ? '' : `<div class="addrow" style="color:var(--text-3)">Completed tasks appear here</div>`)}</div>`)}`;
   }).join('') + (canEditStages(p) ? `<button class="sec-h add-stage" data-act="editStages">${ic('plus', 's')}Add or edit stages</button>` : '') + '</div>';
 }
@@ -3543,12 +3562,12 @@ function boardHtml(p) {
   return `<div class="board">${stages.map(sg => {
     const st = sg.id, list = all.filter(t => t.status === st || (st === first && !stages.some(x => x.id === t.status)));
     return `<div class="col" data-col="${st}"><div class="col-h"><span class="dot" style="background:${cvar(sg.color)}"></span>${esc(sg.name)}<span class="n tnum">${list.length}</span></div>
-      ${list.map(t => {
+      ${repSeries(list).map(x => { const t = x.t, more = x.more ? repMoreRow(x, true) : '';
         const subs = subtasks(t.id), nc = D().comments.filter(c => c.taskId === t.id).length;
         return `<div class="kcard ${isDone(t) ? 'done' : ''}" draggable="${matchMedia('(pointer: fine)').matches}" data-drag="${t.id}" data-act="openTask" data-id="${t.id}" role="button" tabindex="0">
           <div class="ttl-row"><button class="check sm ${isDone(t) ? 'on' : ''}" data-act="toggleDone" data-id="${t.id}" aria-label="${isDone(t) ? 'Mark as not done' : 'Mark complete'}">${ic('check')}</button><div class="ttl">${esc(t.title)}</div>${avs(t.assignees)}</div>
           <div class="ft">${flag(t.priority)}${dueHtml(t)}${t.repeat ? `<span title="${esc(repeatLabel(t.repeat, t.repeatOn))}">${ic('repeat', 'xs')}</span>` : ''}${nc ? `<span>${ic('bubble', 'xs')} ${nc}</span>` : ''}
-          ${(t.attachments || []).length ? `<span>${ic('clip', 'xs')} ${t.attachments.length}</span>` : ''}<span class="sp"></span>${subs.length ? `<span class="cnt ${subs.every(isDone) ? 'all' : ''}" title="Subtasks done">${ic('mytasks', 'xs')}${subs.filter(isDone).length}/${subs.length}</span>` : ''}</div></div>`;
+          ${(t.attachments || []).length ? `<span>${ic('clip', 'xs')} ${t.attachments.length}</span>` : ''}<span class="sp"></span>${subs.length ? `<span class="cnt ${subs.every(isDone) ? 'all' : ''}" title="Subtasks done">${ic('mytasks', 'xs')}${subs.filter(isDone).length}/${subs.length}</span>` : ''}</div></div>` + more;
       }).join('')}
       ${S.addingCol === st ? `<div class="kcard"><input class="input" style="height:36px;background:transparent;padding:0;box-shadow:none" id="addcol" placeholder="Task title" data-enter="quickAdd" data-s="${st}" aria-label="New task title"></div>`
         : `<button class="addcard" data-act="addCard" data-s="${st}">${ic('plus', 's')} Add Task</button>`}</div>`;
@@ -4482,6 +4501,7 @@ const ACT = {
   async pushYes() { try { await pushOn(8); toast('Daily summary is on at 8 AM. You can change the time in Settings.'); } catch (e) { store.set('orbit_push', { on: false, hour: 8 }); toast(e.message || 'Couldn’t turn on notifications', true); } render({ soft: true }); },
   pushLater() { store.set('orbit_push', { on: false, hour: 8 }); render({ soft: true }); toast('You can turn it on any time in Settings'); },
   async pushTest() { try { await run('testPush', {}, 'Test sent. It should arrive in a few seconds.'); } catch (e) { } },
+  repMore(el) { S.repOpen = S.repOpen || {}; S.repOpen[el.dataset.k] = !S.repOpen[el.dataset.k]; render({ soft: true }); },
   newMeeting() { meetingDialog(null); },
   openMeeting(el) { const m = (D().meetings || []).find(x => x.id === el.dataset.id); if (m) meetingDialog(m); },
   calRun() { S.calRunAt = Date.now(); location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent('Orbit Meetings'); },
