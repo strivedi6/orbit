@@ -1,7 +1,7 @@
 /* Orbit service worker: makes the app installable and opens instantly.
    Pages load fresh from the network when online (so updates arrive right away),
    with the cached copy as a fallback. Data calls to Google are never cached. */
-const CACHE = 'orbit-v81';
+const CACHE = 'orbit-v82';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
@@ -32,7 +32,7 @@ self.addEventListener('push', e => {
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const hash = (e.notification.data && e.notification.data.url) || '#/mytasks', target = new URL('./' + hash, self.registration.scope).href;
+  const hash = (e.notification.data && e.notification.data.url) || '#/mytasks', target = new URL('./?open=1' + hash, self.registration.scope).href;
   e.waitUntil((async () => {
     const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const w of wins) { if (w.url.startsWith(self.registration.scope)) { await w.focus(); w.postMessage({ type: 'orbit-open', hash }); return; } }
