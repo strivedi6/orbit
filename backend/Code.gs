@@ -32,9 +32,14 @@ function doPost(e) {
   try { req = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'Bad request.' }); }
   var lock = LockService.getScriptLock();
   var readOnly = req.action === 'sync' || req.action === 'teams' || req.action === 'pushSummary' || req.action === 'vapidKey' || req.action === 'linkTitles' || req.action === 'linkMeta';
+  // notifications are sent by a second, separate request so nobody waits for them
+  if (req.action === 'sendPushes') { try { flushPushQueue_(); } catch (err) { } return json_({ ok: true, data: { ok: true } }); }
   if (!readOnly) lock.waitLock(25000);
-  try { SheetDB.reset(); return json_(coreHandle(SheetDB, req)); }
+  var out;
+  try { SheetDB.reset(); PUSH_Q_ = []; out = coreHandle(SheetDB, req); }
   finally { if (!readOnly) lock.releaseLock(); }
+  if (PUSH_Q_.length) { try { queuePushes_(PUSH_Q_); out.pushQ = 1; } catch (err) { } }
+  return json_(out);
 }
 function doGet() {
   return ContentService.createTextOutput('Orbit backend is running. The app talks to this URL with POST requests.');
@@ -196,7 +201,18 @@ function es256_(input, d) {
   }
 }
 var VAPID_SUB_ = 'https://strivedi6.github.io/orbit/';
-var VAPID_JWT_ = {};
+var VAPID_JWT_ = {}, PUSH_Q_ = [];
+function queuePushes_(ids) {
+  var c = CacheService.getScriptCache(), cur = []; try { cur = JSON.parse(c.get('pushq') || '[]'); } catch (e) { }
+  ids.forEach(function (id) { if (cur.indexOf(id) < 0) cur.push(id); }); c.put('pushq', JSON.stringify(cur), 21600);
+}
+function flushPushQueue_() {
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return;
+  try {
+    var c = CacheService.getScriptCache(), ids = []; try { ids = JSON.parse(c.get('pushq') || '[]'); } catch (e) { }
+    if (!ids.length) return; c.remove('pushq'); SheetDB.reset(); sendEvents_(ids);
+  } finally { lock.releaseLock(); }
+}
 function vapidAuth_(endpoint) {
   var keys = vapidKeys_(), aud = endpoint.match(/^https?:\/\/[^\/]+/)[0];
   // signing is slow in Apps Script, so each push service's token is reused for 11 hours
@@ -228,10 +244,12 @@ function pushHook(kind, data) {
   if (kind === 'key') return vapidPublic();
   if (kind === 'send') return sendPush_(data);
   if (kind === 'event') return sendEvents_(data.targets || []);
+  if (kind === 'queue') { (data.targets || []).forEach(function (t) { if (PUSH_Q_.indexOf(t) < 0) PUSH_Q_.push(t); }); return true; }
   if (kind === 'scheduled') return ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'orbitNotify'; });
 }
 /* Runs every hour: anyone whose chosen hour it is (in their own time zone) gets today's summary. */
 function orbitNotify() {
+  try { flushPushQueue_(); } catch (e) { }
   SheetDB.reset();
   var now = new Date(), today = function (off) { return new Date(now.getTime() + off * 60000).toISOString().slice(0, 10); };
   SheetDB.all('pushsubs').forEach(function (s) {
@@ -556,7 +574,7 @@ function log(DB, u, teamId, type, refId, text, targets) {
   var tg = (targets || []).filter(function (t, i, a) { return t && t !== u.id && a.indexOf(t) === i; });
   DB.insert('activity', { id: uid('a'), teamId: teamId, userId: u.id, type: type, refId: refId || '', text: text, targets: tg, createdAt: nowISO() });
   // ping the phones and computers of the people this is about (they fetch the details themselves)
-  if (tg.length && typeof pushHook === 'function') { try { pushHook('event', { targets: tg }); } catch (e) { } }
+  if (tg.length && typeof pushHook === 'function') { try { pushHook('queue', { targets: tg }); } catch (e) { } }
 }
 /* What a notification says about things that happened to me since the last one. */
 function eventNote_(DB, u, s, again) {

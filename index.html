@@ -1445,7 +1445,7 @@ function log(DB, u, teamId, type, refId, text, targets) {
   var tg = (targets || []).filter(function (t, i, a) { return t && t !== u.id && a.indexOf(t) === i; });
   DB.insert('activity', { id: uid('a'), teamId: teamId, userId: u.id, type: type, refId: refId || '', text: text, targets: tg, createdAt: nowISO() });
   // ping the phones and computers of the people this is about (they fetch the details themselves)
-  if (tg.length && typeof pushHook === 'function') { try { pushHook('event', { targets: tg }); } catch (e) { } }
+  if (tg.length && typeof pushHook === 'function') { try { pushHook('queue', { targets: tg }); } catch (e) { } }
 }
 /* What a notification says about things that happened to me since the last one. */
 function eventNote_(DB, u, s, again) {
@@ -2632,6 +2632,8 @@ const API = {
       if (res.error === 'AUTH' && action !== 'login') signedOut('');
       throw new Error(res.error);
     }
+    // the server has notifications to send: ask it to send them in a separate request we don't wait for
+    if (res.pushQ && this.live) { try { fetch(CONFIG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'sendPushes' }), keepalive: true }).catch(() => { }); } catch (e) { } }
     return res.data;
   },
   /* Last-chance save while the page is closing: the browser finishes this request even after the page is gone. */
@@ -2840,6 +2842,7 @@ const Outbox = {
       else if (op.action === 'saveProject' || (op.action === 'saveStages' && !op.taskId)) upsert('projects', d);
       else if (op.action === 'saveStages') upsert('tasks', d);
       else if (op.action === 'addComment' || op.action === 'reactComment' || op.action === 'editComment') upsert('comments', d);
+      else if (op.action === 'saveMeeting') { S.data.meetings = S.data.meetings || []; upsert('meetings', d); }
       else if (op.action === 'updateUser') { upsert('users', Object.assign({}, userById(d.id) || {}, d)); keepPhoto(d); }
       else if (op.action === 'updateProfile') { S.data.me = Object.assign({}, me(), d); upsert('users', Object.assign({}, userById(d.id) || {}, d)); keepPhoto(d); }
     });
@@ -2895,6 +2898,10 @@ function applyLocal(o) {
       else D().projects.push(Object.assign({ description: '', status: 'on_track', due: '', ownerId: me().id, createdBy: me().id, createdAt: now, updatedAt: now, archived: false }, p));
       break;
     }
+    case 'saveMeeting': { const m = o.meeting, arr = (S.data.meetings = S.data.meetings || []), ex = arr.find(x => x.id === m.id);
+      const v = Object.assign({}, ex || { teamId: me().teamId, by: me().id, createdAt: now }, m, { updatedAt: now });
+      S.data.meetings = arr.filter(x => x.id !== m.id).concat([v]); break; }
+    case 'deleteMeeting': S.data.meetings = (S.data.meetings || []).filter(x => x.id !== o.id); break;
     case 'deleteTask': {
       const kill = id => { D().tasks.filter(x => x.parentId === id).forEach(x => kill(x.id)); S.data.tasks = D().tasks.filter(x => x.id !== id); S.data.comments = D().comments.filter(c => c.taskId !== id); };
       kill(o.id); break;
@@ -3903,7 +3910,7 @@ function meetingDialog(m) {
       root.addEventListener('change', upd); upd();
       const del = $('#mt-del', root);
       if (del) del.addEventListener('click', async () => { closeDialog(); if (!await confirmBox({ title: 'Delete this meeting?', msg: 'It’s removed for everyone invited.', ok: 'Delete', danger: true })) return;
-        try { await run('deleteMeeting', { id: m.id }, 'Meeting deleted'); S.data.meetings = (S.data.meetings || []).filter(x => x.id !== m.id); render({ soft: true }); sync({ force: true }); } catch (e) { } });
+        op({ action: 'deleteMeeting', id: m.id }); toast('Meeting deleted'); render({ soft: true }); });
     },
     onOk: async root => {
       const title = $('#mt-title', root).value.trim(); if (!title) { toast('Give the meeting a name.', true); return false; }
@@ -3911,8 +3918,7 @@ function meetingDialog(m) {
       const start = new Date(d + 'T' + t), mins = Number($('#mt-dur', root).value) || 30, end = new Date(start.getTime() + mins * 60000);
       let link = $('#mt-link', root).value.trim(); if (link && !/^https?:\/\//i.test(link)) link = 'https://' + link;
       const obj = { id: isNew ? uidC('g') : m.id, title, start: start.toISOString(), end: end.toISOString(), loc: $('#mt-loc', root).value.trim(), link, people: $$('.ho-list input:checked', root).map(i => i.value) };
-      const r = await run('saveMeeting', { meeting: obj }, isNew ? 'Meeting added' : 'Meeting saved');
-      S.data.meetings = (S.data.meetings || []).filter(x => x.id !== r.id).concat([r]); render({ soft: true }); sync({ force: true });
+      op({ action: 'saveMeeting', meeting: obj }); toast(isNew ? 'Meeting added' : 'Meeting saved'); render({ soft: true });
     } });
 }
 
@@ -4303,8 +4309,8 @@ function threadHtml(t, comments, pend) {
       return `<button class="rx ${re[k].includes(me().id) ? 'on' : ''}" data-act="react" data-id="${c.id}" data-e="${k}" title="${esc(who)}">${k}<span class="tnum">${re[k].length}</span></button>`;
     }).join('');
     const P = commentParts(c);
-    return `<div class="cmt ${mine ? 'mine' : ''} ${reply ? 'reply' : ''} ${pend.has(c.id) ? 'pending' : ''}" data-cid="${c.id}">${av(u, reply ? 'sm' : '')}<div style="flex:1;min-width:0">
-      <div class="who out">${esc(u ? u.name : 'Former member')}<time title="${fullTime(c.createdAt)}">${pend.has(c.id) ? 'Sending…' : ago(c.createdAt)}${c.editedAt ? ' · edited' : ''}</time></div>
+    return `<div class="cmt ${mine ? 'mine' : ''} ${reply ? 'reply' : ''} ${pend.has(c.id) || c.uploading ? 'pending' : ''}" data-cid="${c.id}">${av(u, reply ? 'sm' : '')}<div style="flex:1;min-width:0">
+      <div class="who out">${esc(u ? u.name : 'Former member')}<time title="${fullTime(c.createdAt)}">${pend.has(c.id) || c.uploading ? 'Sending…' : ago(c.createdAt)}${c.editedAt ? ' · edited' : ''}</time></div>
       ${P.html || S.editingC === c.id ? `<div class="bubble">` : '<div class="bubble" hidden>'}
         ${S.editingC === c.id ? `<textarea class="cedit" id="cedit" rows="2" aria-label="Edit comment">${esc(c.text)}</textarea><div class="cedit-acts"><button class="btn plain" data-act="cancelEditC">Cancel</button><button class="btn primary sm" data-act="saveEditC" data-id="${c.id}">Save</button></div>` : (P.html ? `<div class="tx sel">${P.html}</div>` : '')}</div>${P.cards.length && S.editingC !== c.id ? `<div class="att-cards">${P.cards.join('')}</div>` : ''}
       <div class="cmt-acts">${chips}<button class="cmt-a" data-act="reactMenu" data-id="${c.id}" aria-label="React">${ic('smile', 's')}</button>
@@ -4779,9 +4785,22 @@ const ACT = {
   addCard(el) { S.addingCol = el.dataset.s; render(); setTimeout(() => $('#addcol') && $('#addcol').focus(), 0); },
   sendComment(el) {
     const box = $('#cmt'); const v = box.value.trim(), files = (S.cFiles || []);
-    if (files.some(f => f.uploading)) { toast('Wait a moment, the file is still uploading.'); return; }
     if (!v && !files.length) return;
-    S.cFiles = []; box.value = ''; autosize(); const mp = $('#mpop'); if (mp) mp.hidden = true;
+    S.cFiles = []; box.value = '';
+    if (files.some(f => f.uploading)) {
+      // show the comment now; it's sent as soon as its files have finished uploading
+      const id = uidC('c'), parentId = S.replyTo || '', taskId = el.dataset.id, tk = taskById(taskId);
+      D().comments.push({ id, teamId: tk ? tk.teamId : '', taskId, userId: me().id, text: v, createdAt: new Date().toISOString(), parentId, reactions: {}, files: files.map(f => f.uploading ? Object.assign({}, f) : f), uploading: true });
+      S.replyTo = null; autosize(); renderInsp();
+      Promise.all(files.map(f => f.uploading ? f.done : f)).then(done => {
+        D().comments = D().comments.filter(c => c.id !== id);
+        const ok = done.filter(Boolean);
+        if (!v && !ok.length) { renderInsp(); return; }
+        op({ action: 'addComment', id, taskId, text: v, parentId, mentions: tk ? mentionsIn(v, tk) : [], files: ok.map(f => ({ id: f.id, name: f.name, type: f.type, size: f.size, url: f.url })) });
+        if (S.taskId === taskId) keepDraft(() => renderInsp());
+      });
+      return;
+    } autosize(); const mp = $('#mpop'); if (mp) mp.hidden = true;
     const parentId = S.replyTo; S.replyTo = null;
     const t = taskById(el.dataset.id);
     op({ action: 'addComment', id: uidC('c'), taskId: el.dataset.id, text: v, parentId: parentId || '', mentions: t ? mentionsIn(v, t) : [], files: files.map(f => ({ id: f.id, name: f.name, type: f.type, size: f.size, url: f.url })) });
@@ -4810,39 +4829,41 @@ const ACT = {
   async upload(el) {
     const files = [...el.files]; el.value = '';
     const limit = API.live ? 10 * 1048576 : 1.5 * 1048576, taskId = el.dataset.id;
-    for (const f of files) {
-      if (f.size > limit) { toast(`${f.name} is larger than ${API.live ? '10 MB' : '1.5 MB (demo limit)'}.`, true); continue; }
+    // every file uploads at the same time in the background; people can keep working meanwhile
+    await Promise.all(files.map(async f => {
+      if (f.size > limit) { toast(`${f.name} is larger than ${API.live ? '10 MB' : '1.5 MB (demo limit)'}.`, true); return; }
       const t = taskById(taskId); if (!t) return;
       const tmp = { id: uidC('f'), name: f.name, size: f.size, uploading: true };
       t.attachments = (t.attachments || []).concat([tmp]); renderInsp();
-      const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
       try {
-        if (Outbox.q.length) { await Outbox.flush(); }
+        const data = await readB64(f);
+        if (Outbox.pendingIds().has(taskId)) await Outbox.flush();   // a brand-new task has to reach the server first
         const att = await API.call('upload', { taskId, name: f.name, type: f.type, size: f.size, data });
         const t2 = taskById(taskId); if (t2) t2.attachments = (t2.attachments || []).filter(a => a.id !== tmp.id).concat([att]);
-        toast('Uploaded ' + f.name);
       } catch (e) {
         const t2 = taskById(taskId); if (t2) t2.attachments = (t2.attachments || []).filter(a => a.id !== tmp.id);
-        toast(e.message, true);
+        toast(f.name + ': ' + e.message, true);
       }
-      renderInsp(); render({ soft: true });
-    }
+      if (S.taskId === taskId) keepDraft(() => renderInsp()); render({ soft: true });
+    }));
   },
   async attachC(el) {
     const files = [...el.files]; el.value = '';
     const limit = API.live ? 10 * 1048576 : 1.5 * 1048576, taskId = el.dataset.id;
     S.cFiles = S.cFiles || [];
-    for (const f of files) {
-      if (f.size > limit) { toast(`${f.name} is larger than ${API.live ? '10 MB' : '1.5 MB (demo limit)'}.`, true); continue; }
+    files.forEach(f => {
+      if (f.size > limit) { toast(`${f.name} is larger than ${API.live ? '10 MB' : '1.5 MB (demo limit)'}.`, true); return; }
       const tmp = { id: uidC('f'), name: f.name, size: f.size, type: f.type, uploading: true };
-      S.cFiles.push(tmp); keepDraft(() => renderInsp());
-      try {
-        const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
-        const att = await API.call('upload', { taskId, name: f.name, type: f.type, size: f.size, data, forComment: true });
-        S.cFiles = S.cFiles.map(x => x.id === tmp.id ? { id: att.id, name: att.name, type: att.type, size: att.size, url: att.url } : x);
-      } catch (e) { S.cFiles = S.cFiles.filter(x => x.id !== tmp.id); toast(e.message, true); }
-      keepDraft(() => renderInsp());
-    }
+      tmp.done = (async () => {
+        try {
+          const att = await API.call('upload', { taskId, name: f.name, type: f.type, size: f.size, data: await readB64(f), forComment: true });
+          return { id: att.id, name: att.name, type: att.type, size: att.size, url: att.url };
+        } catch (e) { toast(f.name + ': ' + e.message, true); return null; }
+      })();
+      tmp.done.then(r => { S.cFiles = (S.cFiles || []).map(x => x.id === tmp.id ? (r || null) : x).filter(Boolean); if (S.taskId === taskId) keepDraft(() => renderInsp()); });
+      S.cFiles.push(tmp);
+    });
+    keepDraft(() => renderInsp());
   },
   unattachC(el) { S.cFiles = (S.cFiles || []).filter(f => f.id !== el.dataset.f); keepDraft(() => renderInsp()); },
   async removeFile(el) {
@@ -6134,6 +6155,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('focusout', e => { if (e.target.id === 'addcol' && !e.target.value.trim()) setTimeout(() => { if (S.addingCol) { S.addingCol = null; render(); } }, 150); });
 /* Re-render the task panel without losing what is typed in the comment box. */
+const readB64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
 function keepDraft(fn) { const b = $('#cmt'), v = b ? b.value : '', a = b ? b.selectionStart : 0, z = b ? b.selectionEnd : 0, f = b && document.activeElement === b; fn(); const n = $('#cmt'); if (n && v) { n.value = v; autosize(); if (f) { n.focus(); n.setSelectionRange(a, z); } } }
 function fmtApply(box, k) {
   const v = box.value, a = box.selectionStart, z = box.selectionEnd;
