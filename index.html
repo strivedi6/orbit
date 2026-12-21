@@ -438,6 +438,10 @@ button.person:active{background:var(--fill-4)}
 .mt-now{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
 .mt-join{text-decoration:none;flex:none}
 .mt-row.orb{cursor:pointer}
+.mt-head .mt-ttl{display:inline-flex;align-items:center;gap:6px;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;min-width:0}
+.mt-head .mt-ttl .i{color:var(--text-3)}
+.mt-more .lbl{color:var(--accent);font-size:15px}
+.mt-row .mt-time small.mt-day{font-size:11.5px;color:var(--text-2);white-space:nowrap}
 .rep-more{display:flex;align-items:center;gap:6px;width:100%;padding:7px 16px 9px 50px;font-size:13px;font-weight:500;color:var(--accent);background:none;border:0;border-top:.5px solid var(--sep);cursor:pointer;text-align:left}
 .rep-more:hover{background:var(--fill-4)}
 .rep-more.kb{padding:4px 10px 10px;border:0;margin-top:-4px}
@@ -3077,7 +3081,7 @@ const PRIOR = t => ({ urgent: 4, high: 3, medium: 2, low: 1 })[t.priority] || 0;
 /* ---------------- render root ---------------- */
 const app = () => $('#app');
 let lastKey = '';
-const ROUTE_VIEWS = ['home', 'mytasks', 'projects', 'team', 'workload', 'activity', 'settings', 'handovers', 'people', 'org', 'calsetup'];
+const ROUTE_VIEWS = ['home', 'mytasks', 'projects', 'team', 'workload', 'activity', 'settings', 'handovers', 'people', 'org', 'calsetup', 'meetings'];
 function routeHash() {
   if (S.taskId) return '#/task/' + S.taskId;
   if (S.view === 'project' && S.projectId) return '#/project/' + S.projectId;
@@ -3152,6 +3156,7 @@ function sidebarHtml() {
       ${nav('mytasks', 'mytasks', 'My Tasks', `<span class="n tnum">${myTasks().filter(t => !isDone(t)).length || ''}</span>`)}
       ${nav('activity', 'bell', 'Activity')}
       ${nav('team', 'people', 'Team', pend ? `<span class="badge">${pend}</span>` : '')}
+      ${nav('meetings', 'video', 'Meetings', (() => { const n = meetingsOnDay(todayStr()).filter(e => e.en > Date.now()).length; return n ? `<span class="n tnum">${n}</span>` : ''; })())}
       ${nav('workload', 'chart', 'Workload')}
       ${nav('handovers', 'handover', 'Handovers', hoWaiting().length ? `<span class="badge">${hoWaiting().length}</span>` : '')}`}
     </div>
@@ -3208,11 +3213,11 @@ function renderTabs() {
 }
 
 /* ---------------- navbar ---------------- */
-const TITLES = { home: 'Home', mytasks: 'My Tasks', projects: 'Projects', team: 'Team', people: 'People', org: 'Properties & Teams', workload: 'Workload', handovers: 'Handovers', handover: 'Handover', calsetup: 'Outlook Calendar', settings: 'Settings', activity: 'Activity', search: 'Search' };
+const TITLES = { home: 'Home', mytasks: 'My Tasks', projects: 'Projects', team: 'Team', people: 'People', org: 'Properties & Teams', workload: 'Workload', handovers: 'Handovers', handover: 'Handover', calsetup: 'Outlook Calendar', meetings: 'Meetings', settings: 'Settings', activity: 'Activity', search: 'Search' };
 function navbarHtml() {
   const p = S.view === 'project' ? projById(S.projectId) : null;
   const title = p ? esc(p.name) : TITLES[S.view] || '';
-  const back = p || S.view === 'settings' || S.view === 'activity' || S.view === 'search' || S.view === 'handovers' || S.view === 'handover' || S.view === 'calsetup';
+  const back = p || S.view === 'settings' || S.view === 'activity' || S.view === 'search' || S.view === 'handovers' || S.view === 'handover' || S.view === 'calsetup' || S.view === 'meetings';
   const newAct = S.view === 'projects' ? 'newProject' : 'newTask';
   return `<div class="navbar" id="nav">
     ${back ? `<button class="circle glass mob-only" data-act="back" aria-label="Back">${ic('chevL')}</button>` : `<button class="circle glass mob-only" data-act="go" data-v="settings" aria-label="Settings">${av(me(), '')}</button>`}
@@ -3240,6 +3245,7 @@ function viewHtml() {
     case 'team': return teamHtml();
     case 'workload': return workloadHtml();
     case 'handovers': return handoversHtml();
+    case 'meetings': return meetingsPageHtml();
     case 'handover': return handoverHtml();
     case 'settings': return settingsHtml();
     case 'calsetup': return calSetupHtml();
@@ -3834,8 +3840,26 @@ function meetingsHtml() {
   const c = D().calendar, now = Date.now(), tm = new Date(); tm.setDate(tm.getDate() + 1);
   let label = 'Today’s Meetings', list = meetingsOnDay(todayStr());
   if (!list.some(e => e.en > now)) { const l2 = meetingsOnDay(isoDay(tm)); if (l2.length) { label = 'Tomorrow’s Meetings'; list = l2; } }
-  if (!list.length) return '';
-  return `<div class="section-title mt-head"><span>${label} <span class="n tnum">${list.length}</span></span>${c && c.syncedAt ? `<button class="link mt-upd" data-act="go" data-v="calsetup">Updated ${esc(agoTxt(c.syncedAt))}</button>` : ''}</div><div class="menu mt-list">${meetingRows(list, label.startsWith('Today'))}</div>`;
+  const wk = new Date(); wk.setDate(wk.getDate() + 7); const shown = new Set(list.map(e => e.s + e.t));
+  const later = allMeetings().filter(e => !e.a && e.st > now && isoDay(new Date(e.st)) <= isoDay(wk) && !shown.has(e.s + e.t));
+  if (!list.length && !later.length) return '';
+  if (!list.length) { label = 'Upcoming Meetings'; list = later.slice().sort((a, b) => a.st - b.st).slice(0, 3); }
+  const nextRow = later.length && label !== 'Upcoming Meetings' ? `<button class="li mt-more" data-act="go" data-v="meetings"><span class="lbl">${later.length} more ${later.length === 1 ? 'meeting' : 'meetings'} in the next 7 days</span><span class="chev">${ic('chevR', 's')}</span></button>` : label === 'Upcoming Meetings' ? `<button class="li mt-more" data-act="go" data-v="meetings"><span class="lbl">See all upcoming meetings</span><span class="chev">${ic('chevR', 's')}</span></button>` : '';
+  const rows = label === 'Upcoming Meetings' ? list.map(e => meetingRows([e], false).replace('<b>' + hm(e.st) + '</b>', '<b>' + hm(e.st) + '</b><small class="mt-day">' + esc(dayLabel(e.st)) + '</small>')).join('') : meetingRows(list, label.startsWith('Today'));
+  return `<div class="section-title mt-head"><button class="mt-ttl" data-act="go" data-v="meetings">${label} <span class="n tnum">${list.length}</span>${ic('chevR', 'xs')}</button>${c && c.syncedAt ? `<button class="link mt-upd" data-act="go" data-v="calsetup">Updated ${esc(agoTxt(c.syncedAt))}</button>` : ''}</div><div class="menu mt-list">${rows}${nextRow}</div>`;
+}
+const dayLabel = t => { const d = new Date(t), ds = isoDay(d), tm = new Date(); tm.setDate(tm.getDate() + 1);
+  return ds === todayStr() ? 'Today' : ds === isoDay(tm) ? 'Tomorrow' : DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MON[d.getMonth()]; };
+/* All upcoming meetings, day by day (Outlook ones for about two weeks ahead, Orbit ones for as far as they go). */
+function meetingsPageHtml() {
+  const c = D().calendar, now = Date.now(), today = todayStr();
+  const list = allMeetings().filter(e => isoDay(new Date(e.st)) >= today && (e.en > now || isoDay(new Date(e.st)) === today)).sort((a, b) => a.st - b.st || (b.a - a.a));
+  const days = []; list.forEach(e => { const d = isoDay(new Date(e.st)); let g = days.find(x => x[0] === d); if (!g) days.push(g = [d, []]); g[1].push(e); });
+  const sub = c && c.syncedAt ? `Outlook updated ${esc(agoTxt(c.syncedAt))} · ` : '';
+  return `<h1 class="large-title">Meetings</h1><p class="lt-sub">${sub}${list.length} coming up</p>
+    <div class="home-desk" style="gap:8px"><button class="btn sm gray" data-act="newMeeting">${ic('plus', 's')}<span>New Meeting</span></button>${c ? `<button class="btn sm gray" data-act="go" data-v="calsetup">${ic('cal', 's')}<span>Outlook Calendar</span></button>` : `<button class="btn sm gray" data-act="calConnect">${ic('cal', 's')}<span>Show Outlook Meetings</span></button>`}</div>
+    ${days.length ? days.map(([d, l]) => `<div class="section-title mt-head"><span>${esc(dayLabel(l[0].st))} <span class="n tnum">${l.length}</span></span></div><div class="menu mt-list">${meetingRows(l.sort((a, b) => (b.a - a.a) || a.st - b.st), d === today)}</div>`).join('')
+      : `<div class="menu" style="margin-top:14px">${emptyState('cal', 'blue', 'No meetings coming up', c ? 'Meetings from Outlook and the ones made in Orbit show here.' : 'Add a meeting, or connect your Outlook calendar from Settings.', '<button class="btn primary sm" data-act="newMeeting">New Meeting</button>')}</div>`}`;
 }
 /* New or edit an Orbit meeting. Everyone invited sees it in their Today’s Meetings. */
 function meetingDialog(m) {
