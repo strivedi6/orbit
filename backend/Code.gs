@@ -517,7 +517,7 @@ function calClean_(x, mode) {
   var busy = mode === 'busy', org = str(g('o', 'organizer', 'Organizer'), 200).replace(/^mailto:/i, '').replace(/\s*<[^>]*>\s*$/, '').replace(/^"(.*)"$/, '$1').trim();
   if (/^[^\s@]+@[^\s@]+$/.test(org)) org = org.split('@')[0].replace(/[._]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
   return { t: busy ? 'Busy' : (str(g('t', 'title', 'Title'), 150) || 'Meeting'), s: new Date(st).toISOString(), e: new Date(en).toISOString(),
-    a: /^(1|true|yes)$/i.test(str(g('a', 'allDay', 'Is All Day'))) ? 1 : 0, l: busy ? '' : loc.slice(0, 120), o: busy ? '' : org.slice(0, 80), j: join };
+    a: /^(1|true|yes)$/i.test(str(g('a', 'allDay', 'Is All Day'))) ? 1 : 0, l: busy ? '' : loc.slice(0, 120), o: busy ? '' : org.slice(0, 80), j: join, c: str(g('c', 'calendar', 'Calendar'), 60) };
 }
 function meetingsOn_(DB, u, today, off) {
   var f = calFeed_(DB, u), mine = DB.all('meetings').filter(function (m) { return m.by === u.id || listOf(m.people).indexOf(u.id) >= 0; }).map(function (m) { return { s: m.start, a: 0 }; });
@@ -940,7 +940,7 @@ var ACTIONS = {
     var patch = {}, any = false;
     if (r.reset) { patch.key = calKey_(); any = true; }
     if (r.mode === 'titles' || r.mode === 'busy') { patch.mode = r.mode; any = true;
-      if (r.mode === 'busy') patch.events = listOf(f.events).map(function (ev) { return { t: 'Busy', s: ev.s, e: ev.e, a: ev.a, l: '', o: '', j: ev.j }; }); }
+      if (r.mode === 'busy') patch.events = listOf(f.events).map(function (ev) { return { t: 'Busy', s: ev.s, e: ev.e, a: ev.a, l: '', o: '', j: ev.j, c: ev.c || '' }; }); }
     if (any) { DB.update('calfeeds', f.id, patch); f = DB.get('calfeeds', f.id); }
     return calOut_(f, true);
   },

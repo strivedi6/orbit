@@ -438,6 +438,9 @@ button.person:active{background:var(--fill-4)}
 .mt-now{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
 .mt-join{text-decoration:none;flex:none}
 .mt-row.orb{cursor:pointer}
+.mt-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 6px}
+.mt-bar .sp{flex:1}
+@media (max-width:700px){.mt-bar{flex-wrap:nowrap}.mt-bar .mt-setup span{display:none}.mt-bar .mt-setup{width:36px;padding:0;justify-content:center}}
 .mt-head .mt-ttl{display:inline-flex;align-items:center;gap:6px;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;min-width:0}
 .mt-head .mt-ttl .i{color:var(--text-3)}
 .mt-more .lbl{color:var(--accent);font-size:15px}
@@ -1403,7 +1406,7 @@ function calClean_(x, mode) {
   var busy = mode === 'busy', org = str(g('o', 'organizer', 'Organizer'), 200).replace(/^mailto:/i, '').replace(/\s*<[^>]*>\s*$/, '').replace(/^"(.*)"$/, '$1').trim();
   if (/^[^\s@]+@[^\s@]+$/.test(org)) org = org.split('@')[0].replace(/[._]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
   return { t: busy ? 'Busy' : (str(g('t', 'title', 'Title'), 150) || 'Meeting'), s: new Date(st).toISOString(), e: new Date(en).toISOString(),
-    a: /^(1|true|yes)$/i.test(str(g('a', 'allDay', 'Is All Day'))) ? 1 : 0, l: busy ? '' : loc.slice(0, 120), o: busy ? '' : org.slice(0, 80), j: join };
+    a: /^(1|true|yes)$/i.test(str(g('a', 'allDay', 'Is All Day'))) ? 1 : 0, l: busy ? '' : loc.slice(0, 120), o: busy ? '' : org.slice(0, 80), j: join, c: str(g('c', 'calendar', 'Calendar'), 60) };
 }
 function meetingsOn_(DB, u, today, off) {
   var f = calFeed_(DB, u), mine = DB.all('meetings').filter(function (m) { return m.by === u.id || listOf(m.people).indexOf(u.id) >= 0; }).map(function (m) { return { s: m.start, a: 0 }; });
@@ -1826,7 +1829,7 @@ var ACTIONS = {
     var patch = {}, any = false;
     if (r.reset) { patch.key = calKey_(); any = true; }
     if (r.mode === 'titles' || r.mode === 'busy') { patch.mode = r.mode; any = true;
-      if (r.mode === 'busy') patch.events = listOf(f.events).map(function (ev) { return { t: 'Busy', s: ev.s, e: ev.e, a: ev.a, l: '', o: '', j: ev.j }; }); }
+      if (r.mode === 'busy') patch.events = listOf(f.events).map(function (ev) { return { t: 'Busy', s: ev.s, e: ev.e, a: ev.a, l: '', o: '', j: ev.j, c: ev.c || '' }; }); }
     if (any) { DB.update('calfeeds', f.id, patch); f = DB.get('calfeeds', f.id); }
     return calOut_(f, true);
   },
@@ -3814,14 +3817,18 @@ const agoTxt = iso => { const a = ago(iso); return a === 'now' ? 'just now' : /^
 const durTxt = ms => { const m = Math.round(ms / 60000); if (m <= 0) return ''; const h = Math.floor(m / 60), r = m % 60; return h ? h + 'h' + (r ? ' ' + r + 'm' : '') : r + 'm'; };
 const hm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 /* All meetings for me: the ones my iPhone sends from Outlook plus the ones made in Orbit, without doubles. */
+const calHidden = () => { try { return store.get('orbit_calhide', []) || []; } catch (e) { return []; } };
+/* Every calendar the meetings come from: Orbit itself plus each calendar the iPhone sends (Calendar, Birthdays, Holidays…). */
+function calNames() { const c = D().calendar, n = new Set(['Orbit']); ((c && c.events) || []).forEach(e => n.add(e.c || 'Outlook')); return [...n]; }
 function allMeetings() {
-  const c = D().calendar, mine = (D().meetings || []).map(m => ({ t: m.title, s: m.start, e: m.end, a: 0, l: m.loc, j: m.link, o: m.by === me().id ? '' : ((userById(m.by) || {}).name || ''), id: m.id, orbit: 1, by: m.by, people: m.people || [] }));
+  const c = D().calendar, mine = (D().meetings || []).map(m => ({ cal: 'Orbit', t: m.title, s: m.start, e: m.end, a: 0, l: m.loc, j: m.link, o: m.by === me().id ? '' : ((userById(m.by) || {}).name || ''), id: m.id, orbit: 1, by: m.by, people: m.people || [] }));
   const key = e => e.s + '|' + e.e, slots = {}, titled = {};
   const cal = ((c && c.events) || []).filter(e => { if (e.t !== 'Busy') titled[key(e)] = 1; return true; })
     .filter(e => !(e.t === 'Busy' && titled[key(e)]))
     .filter(e => !mine.some(m => m.s === e.s && m.t.trim().toLowerCase() === String(e.t).trim().toLowerCase()))
     .filter(e => { const k = key(e) + '|' + e.t; if (slots[k]) return false; slots[k] = 1; return true; });
-  return mine.concat(cal).map(e => Object.assign({}, e, { st: Date.parse(e.s), en: Date.parse(e.e || e.s) }));
+  const hide = calHidden();
+  return mine.concat(cal.map(e => Object.assign({}, e, { cal: e.c || 'Outlook' }))).filter(e => !hide.includes(e.cal)).map(e => Object.assign({}, e, { st: Date.parse(e.s), en: Date.parse(e.e || e.s) }));
 }
 function meetingsOnDay(ds) { return allMeetings().filter(e => isoDay(new Date(e.st)) === ds).sort((a, b) => (b.a - a.a) || a.st - b.st); }
 function meetingRows(list, today) {
@@ -3857,7 +3864,9 @@ function meetingsPageHtml() {
   const days = []; list.forEach(e => { const d = isoDay(new Date(e.st)); let g = days.find(x => x[0] === d); if (!g) days.push(g = [d, []]); g[1].push(e); });
   const sub = c && c.syncedAt ? `Outlook updated ${esc(agoTxt(c.syncedAt))} · ` : '';
   return `<h1 class="large-title">Meetings</h1><p class="lt-sub">${sub}${list.length} coming up</p>
-    <div class="home-desk" style="gap:8px"><button class="btn sm gray" data-act="newMeeting">${ic('plus', 's')}<span>New Meeting</span></button>${c ? `<button class="btn sm gray" data-act="go" data-v="calsetup">${ic('cal', 's')}<span>Outlook Calendar</span></button>` : `<button class="btn sm gray" data-act="calConnect">${ic('cal', 's')}<span>Show Outlook Meetings</span></button>`}</div>
+    <div class="mt-bar"><button class="btn sm gray" data-act="newMeeting">${ic('plus', 's')}<span>New Meeting</span></button><span class="sp"></span>
+      ${calNames().length > 1 ? `<button class="btn sm ${calHidden().length ? '' : 'gray'}" data-act="calFilter" style="${calHidden().length ? 'background:var(--accent-soft)' : ''}">${ic('filter', 's')}<span>${calHidden().length ? calNames().filter(n => !calHidden().includes(n)).length + ' of ' + calNames().length + ' Calendars' : 'All Calendars'}</span></button>` : ''}
+      <button class="btn sm gray mt-setup" data-act="${c ? 'go' : 'calConnect'}" data-v="calsetup" aria-label="Outlook calendar setup">${ic('gear', 's')}<span>${c ? 'Setup' : 'Connect Outlook'}</span></button></div>
     ${days.length ? days.map(([d, l]) => `<div class="section-title mt-head"><span>${esc(dayLabel(l[0].st))} <span class="n tnum">${l.length}</span></span></div><div class="menu mt-list">${meetingRows(l.sort((a, b) => (b.a - a.a) || a.st - b.st), d === today)}</div>`).join('')
       : `<div class="menu" style="margin-top:14px">${emptyState('cal', 'blue', 'No meetings coming up', c ? 'Meetings from Outlook and the ones made in Orbit show here.' : 'Add a meeting, or connect your Outlook calendar from Settings.', '<button class="btn primary sm" data-act="newMeeting">New Meeting</button>')}</div>`}`;
 }
@@ -3946,8 +3955,8 @@ function calSetupHtml() {
       ${step(1, `Open the ${k('Shortcuts')} app, tap ${k('+')} and name it ${k('Orbit Meetings')}.`)}
       ${step(2, `Add ${k('Find Calendar Events')}. Tap ${k('Add Filter')}: ${v('Calendar')} ${v('is')} your Hilton calendar. Add another filter: ${v('Start Date')} ${v('is in the next')} ${v('7 days')}.`)}
       ${step(3, `Add ${k('Repeat with Each')}. It repeats over the Calendar Events.`)}
-      ${step(4, `Inside the repeat, add ${k('Dictionary')} and add 8 ${k('Text')} items. Type the key on the left; for the value tap ${k('Repeat Item')} and choose the detail:
-        <div class="kv-tbl">${[['t', 'Title'], ['s', 'Start Date → tap it, Date Format: ISO 8601, Include Time on'], ['e', 'End Date → same: ISO 8601, Include Time on'], ['l', 'Location'], ['n', 'Notes (only used to find the Teams link)'], ['o', 'Organizer'], ['a', 'Is All Day'], ['u', 'URL']].map(([a, b]) => `<span class="vtok">${a}</span><span>${b}</span>`).join('')}</div>`)}
+      ${step(4, `Inside the repeat, add ${k('Dictionary')} and add 9 ${k('Text')} items. Type the key on the left; for the value tap ${k('Repeat Item')} and choose the detail:
+        <div class="kv-tbl">${[['t', 'Title'], ['s', 'Start Date → tap it, Date Format: ISO 8601, Include Time on'], ['e', 'End Date → same: ISO 8601, Include Time on'], ['l', 'Location'], ['n', 'Notes (only used to find the Teams link)'], ['o', 'Organizer'], ['c', 'Calendar'], ['a', 'Is All Day'], ['u', 'URL']].map(([a, b]) => `<span class="vtok">${a}</span><span>${b}</span>`).join('')}</div>`)}
       ${step(5, `Below ${k('End Repeat')}, add ${k('Get Contents of URL')}. Paste the ${k('Orbit address')}. Tap ${k('›')} to show more: Method ${v('POST')}, Request Body ${v('JSON')}, then add 3 ${k('Text')} fields:
         <div class="kv-tbl"><span class="vtok">action</span><span>calPush</span><span class="vtok">key</span><span>your personal key</span><span class="vtok">events</span><span>tap and choose the ${k('Repeat Results')} variable</span></div>`)}
       ${step(6, `Tap ${k('▶')} to run it. Come back here: “Working” means Orbit has your meetings.`)}
@@ -4530,6 +4539,11 @@ const ACT = {
   async pushYes() { try { await pushOn(8); toast('Daily summary is on at 8 AM. You can change the time in Settings.'); } catch (e) { store.set('orbit_push', { on: false, hour: 8 }); toast(e.message || 'Couldn’t turn on notifications', true); } render({ soft: true }); },
   pushLater() { store.set('orbit_push', { on: false, hour: 8 }); render({ soft: true }); toast('You can turn it on any time in Settings'); },
   async pushTest() { try { await run('testPush', {}, 'Test sent. It should arrive in a few seconds.'); } catch (e) { } },
+  calFilter(el) {
+    const hide = calHidden(), names = calNames(), set = h => { store.set('orbit_calhide', h); render({ soft: true }); };
+    openMenu(el, names.map(n => ({ label: n === 'Orbit' ? 'Made in Orbit' : n, checked: !hide.includes(n), onClick: () => set(hide.includes(n) ? hide.filter(x => x !== n) : hide.length + 1 >= names.length ? hide : hide.concat([n])) }))
+      .concat(hide.length ? [{ label: 'Show All Calendars', icon: ic('check', 's'), onClick: () => set([]) }] : []));
+  },
   repMore(el) { S.repOpen = S.repOpen || {}; S.repOpen[el.dataset.k] = !S.repOpen[el.dataset.k]; render({ soft: true }); },
   newMeeting() { meetingDialog(null); },
   openMeeting(el) { const m = (D().meetings || []).find(x => x.id === el.dataset.id); if (m) meetingDialog(m); },
