@@ -304,6 +304,12 @@ body.insp-open .tab-fade{opacity:0}
 .camp-kpis>*{display:block;text-align:left;color:#fff;background:rgba(255,255,255,.13);border-radius:14px;padding:10px 12px;min-width:0}
 .camp-kpis b{display:block;font-size:20px;line-height:1.25;overflow-wrap:anywhere}.camp-kpis span{display:block;font-size:12px;opacity:.85}
 .camp-kpis i{display:block;height:5px;border-radius:3px;background:rgba(255,255,255,.22);margin-top:7px;overflow:hidden}.camp-kpis em{display:block;height:100%;background:var(--gold)}
+/* phones and tablets: the banner runs to the top and both sides, under the floating buttons */
+@media (max-width:1023px){
+  .main:has(.camp-hero) .navbar{position:absolute;top:0;left:0;right:0}
+  .camp-hero{margin:0 -16px 14px;border-radius:0 0 28px 28px;padding:calc(var(--safe-t) + 70px) 20px 18px}
+  .camp-art{overflow:visible;top:calc(var(--safe-t) - 4px);right:auto;left:50%;transform:translateX(-50%);width:150px;height:89px;opacity:.5}
+}
 .camp-themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}.camp-themes button{height:54px;border-radius:12px;color:#fff;font-size:13px;font-weight:600;border:3px solid transparent}.camp-themes button.on{border-color:var(--text)}
 .camp-cover{display:flex;flex-direction:column;gap:8px}.camp-cover img{width:100%;max-height:120px;object-fit:cover;border-radius:12px}
 .bud-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
@@ -320,7 +326,7 @@ body.insp-open .tab-fade{opacity:0}
 .bud-foot{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:12px 4px;font-size:13px;color:var(--text-2)}
 .input.num{width:150px;text-align:right}
 @media (max-width:700px){
-  .camp-hero{padding:16px 14px 12px}.camp-top h1{font-size:23px}.camp-art{right:40px;opacity:.3}
+  .camp-top h1{font-size:25px}
   .camp-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.camp-kpis b{font-size:17px}
   .bud-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.bud-tile b{font-size:18px}
   .bud-row{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:6px}.bud-row.head{display:none}
@@ -3628,7 +3634,7 @@ const sumOf = (rows, k) => rows.reduce((a, x) => a + (+x[k] || 0), 0);
 const daysBetween = (a, b) => Math.round((parseDay(b) - parseDay(a)) / 86400000);
 function campArt(t) {
   const g = t.gold;
-  const lantern = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})" fill="none" stroke="${g}" stroke-width="2"><path d="M0 -${(y / k).toFixed(0)}V-18M-9 -18h18M-12 -12Q0 -22 12 -12L16 8 8 24H-8L-16 8ZM-6 -14L-8 8 -3 23M6 -14L8 8 3 23M-5 30h10"/></g>`;
+  const lantern = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})" fill="none" stroke="${g}" stroke-width="2"><path d="M0 -300V-18M-9 -18h18M-12 -12Q0 -22 12 -12L16 8 8 24H-8L-16 8ZM-6 -14L-8 8 -3 23M6 -14L8 8 3 23M-5 30h10"/></g>`;
   if (t.art === 'moon') return `<svg class="camp-art" viewBox="0 0 220 130" preserveAspectRatio="xMaxYMin slice" aria-hidden="true">${lantern(62, 46, .8)}${lantern(108, 70, 1)}<path fill="${g}" d="M188 18a30 30 0 1 0 14 48 25 25 0 0 1-14-48z"/></svg>`;
   if (t.art === 'star') return `<svg class="camp-art" viewBox="0 0 220 130" preserveAspectRatio="xMaxYMin slice" fill="${g}" aria-hidden="true"><path d="M170 18l8 20 21 2-16 14 5 21-18-11-18 11 5-21-16-14 21-2z"/><circle cx="110" cy="30" r="3"/><circle cx="86" cy="72" r="2"/><circle cx="208" cy="96" r="3"/><circle cx="128" cy="94" r="2"/></svg>`;
   if (t.art === 'sun') return `<svg class="camp-art" viewBox="0 0 220 130" preserveAspectRatio="xMaxYMin slice" aria-hidden="true"><circle cx="178" cy="34" r="22" fill="${g}"/><path stroke="${g}" stroke-width="4" stroke-linecap="round" d="M178 2v-6M210 34h8M146 34h-8M201 11l6-6M155 11l-6-6M201 57l6 6M155 57l-6 6M178 66v8"/></svg>`;
