@@ -284,7 +284,7 @@ var TABLES = {
   teams:      ['id','propertyCode','name','color','createdAt'],
   users:      ['id','propertyCode','teamId','username','name','jobTitle','role','status','pinHash','salt','failed','lockedUntil','avatarColor','createdAt','approvedBy','approvedAt','photo','photoV','teamIds'],
   sessions:   ['id','userId','createdAt','lastSeen'],
-  projects:   ['id','teamId','name','color','icon','description','ownerId','status','due','createdBy','createdAt','updatedAt','archived','stages','shareTeams','access','members','managers'],
+  projects:   ['id','teamId','name','color','icon','description','ownerId','status','due','createdBy','createdAt','updatedAt','archived','stages','shareTeams','access','members','managers','campaign','budget'],
   tasks:      ['id','teamId','projectId','parentId','title','notes','status','priority','assignees','due','createdBy','createdAt','updatedAt','completedAt','order','attachments','repeat','nextId','repeatOn','subStages'],
   comments:   ['id','teamId','taskId','userId','text','createdAt','parentId','reactions','editedAt','files'],
   activity:   ['id','teamId','userId','type','refId','text','targets','createdAt'],
@@ -294,7 +294,7 @@ var TABLES = {
   calfeeds:   ['id','userId','key','mode','events','syncedAt','createdAt','diag'],
   meetings:   ['id','teamId','by','title','start','end','loc','link','people','createdAt','updatedAt']
 };
-var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1, people: 1, files: 1 };
+var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1, people: 1, files: 1, campaign: 1, budget: 1 };
 var REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅', '🙏', '🔥'];
 var DEFAULT_STAGES = [
   { id: 'todo', name: 'To Do', color: 'gray' }, { id: 'doing', name: 'In Progress', color: 'blue' },
@@ -450,6 +450,30 @@ function canSeeProject(u, p) {
   if (HO[u.id] && HO[u.id].p[p.id]) return true;
   if (p.access === 'private') return listOf(p.members).indexOf(u.id) >= 0;
   var ts = userTeams(u); return projTeams(p).some(function (t) { return ts.indexOf(t) >= 0; });
+}
+/* ---------- campaigns: a theme, a key date and a budget on a project ---------- */
+var CAMPAIGN_THEMES = ['ramadan', 'eid', 'festive', 'summer', 'brand'];
+function objOf_(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function money_(v) { var n = Math.round(Number(v) * 100) / 100; return n > 0 ? Math.min(n, 1e10) : 0; }
+function isDay_(v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')); }
+function dayMs_(d) { return Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)); }
+/* Only the people who run a project see its money. */
+function projectFor_(u, p) {
+  if (!p || p.budget === undefined || canManageProject(u, p)) return p;
+  var c = {}; Object.keys(p).forEach(function (k) { if (k !== 'budget') c[k] = p[k]; }); return c;
+}
+function cleanCampaign_(c) {
+  c = objOf_(c);
+  var out = { on: truthy(c.on), theme: CAMPAIGN_THEMES.indexOf(c.theme) >= 0 ? c.theme : 'ramadan', start: isDay_(c.start) ? c.start : '',
+    tagline: str(c.tagline, 80), cover: c.cover ? cleanImage(c.cover) : '' };
+  if (JSON.stringify(out).length > 49000) fail('That cover image is too large. Try a smaller one.');
+  return out;
+}
+function cleanBudget_(b) {
+  b = objOf_(b);
+  return { total: money_(b.total), lines: (Array.isArray(b.lines) ? b.lines : []).slice(0, 60).map(function (l) {
+    return { id: str(l.id, 40), stage: str(l.stage, 40), name: str(l.name, 60), planned: money_(l.planned), committed: money_(l.committed), actual: money_(l.actual) };
+  }) };
 }
 function canManageProject(u, p) { return isAdmin(u) || isProjectManager(u, p) || projTeams(p).some(function (t) { return canManageTeam(u, t); }); }
 function projectPeople(DB, p) {
@@ -705,7 +729,8 @@ var ACTIONS = {
       me: publicUser(u),
       properties: DB.all('properties').map(publicProperty),
       teams: DB.all('teams'), users: users,
-      projects: projects, tasks: tasks,
+      projects: projects.map(function (p) { return projectFor_(u, p); }), tasks: tasks,
+      features: { campaign: 1 },
       comments: DB.all('comments').filter(function (c) { return tIds[c.taskId]; }),
       handovers: DB.all('handovers').filter(function (h) { return admin || h.fromId === u.id || h.toId === u.id || (u.role === 'head' && mine.indexOf(h.teamId) >= 0); }),
       activity: activity,
@@ -718,6 +743,23 @@ var ACTIONS = {
   },
 
   /* ---------- projects ---------- */
+  saveCampaign: function (DB, r) {
+    var u = auth(DB, r.token), p = DB.get('projects', str(r.projectId));
+    if (!p || !canSeeProject(u, p)) fail('That project no longer exists.');
+    if (!canManageProject(u, p)) fail('Only this project’s managers can change its campaign and budget.');
+    var old = objOf_(p.campaign), now = nowISO(), f = { updatedAt: now };
+    if (r.campaign !== undefined) f.campaign = cleanCampaign_(r.campaign);
+    if (r.budget !== undefined) f.budget = cleanBudget_(r.budget);
+    // moving the key date can carry every unfinished due date with it
+    var days = truthy(r.shift) && isDay_(old.start) && f.campaign && f.campaign.start ? Math.round((dayMs_(f.campaign.start) - dayMs_(old.start)) / 86400000) : 0;
+    var move = function (d) { return new Date(dayMs_(d) + days * 86400000).toISOString().slice(0, 10); };
+    if (days && isDay_(p.due)) f.due = move(p.due);
+    DB.update('projects', p.id, f);
+    if (days) DB.all('tasks').filter(function (t) { return t.projectId === p.id && isDay_(t.due) && !t.completedAt; })
+      .forEach(function (t) { DB.update('tasks', t.id, { due: move(t.due), updatedAt: now }); });
+    return DB.get('projects', p.id);
+  },
+
   saveProject: function (DB, r) {
     var u = auth(DB, r.token), p = r.project || {};
     var fields = { name: str(p.name, 80), color: str(p.color, 20) || 'blue', icon: str(p.icon, 8), description: str(p.description, 2000),
@@ -776,6 +818,9 @@ var ACTIONS = {
     var proj = { id: uid('p'), teamId: teamId, name: name, color: src.color || 'blue', icon: src.icon || '', description: /^template\b/i.test(src.name) ? '' : (src.description || ''), ownerId: u.id,
       status: 'on_track', due: move(src.due), createdBy: u.id, createdAt: now, updatedAt: now, archived: false, stages: src.stages || [],
       shareTeams: teamId === src.teamId ? (src.shareTeams || []) : [], access: 'team', members: [], managers: [] };
+    var camp = objOf_(src.campaign), bud = objOf_(src.budget);
+    if (camp.on) proj.campaign = { on: true, theme: camp.theme, start: '', tagline: camp.tagline || '', cover: camp.cover || '' };
+    if (camp.on && canManageProject(u, src)) proj.budget = { total: bud.total || 0, lines: (bud.lines || []).map(function (l) { return { id: l.id, stage: l.stage, name: l.name, planned: l.planned, committed: 0, actual: 0 }; }) };
     DB.insert('projects', proj);
     var ids = {}; tasks.forEach(function (t) { ids[t.id] = uid('t'); });
     tasks.sort(function (a, b) { return (a.parentId ? 1 : 0) - (b.parentId ? 1 : 0); }).forEach(function (t) {
@@ -1290,7 +1335,7 @@ var ACTIONS = {
     DB.all('tasks').filter(function (t) { return t.projectId === p.id && !t.parentId && ids.indexOf(t.status) < 0; })
       .forEach(function (t) { DB.update('tasks', t.id, { status: ids[0], updatedAt: nowISO() }); });
     DB.update('projects', p.id, { stages: out, updatedAt: nowISO() });
-    return DB.get('projects', p.id);
+    return projectFor_(u, DB.get('projects', p.id));
   },
 
   updateProfile: function (DB, r) {

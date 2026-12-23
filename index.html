@@ -294,6 +294,39 @@ body.insp-open .tab-fade{opacity:0}
 .empty b{color:var(--text);font-size:17px;font-weight:600;letter-spacing:-.43px}
 
 /* ---------- project ---------- */
+.camp-hero{position:relative;overflow:hidden;border-radius:22px;color:#fff;padding:20px 22px 16px;margin:2px 0 14px}
+.camp-art{position:absolute;top:0;right:96px;width:220px;height:130px;opacity:.55;pointer-events:none}
+.camp-top{position:relative;display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.camp-top h1{margin:0;font-size:28px;line-height:1.15;font-weight:700;overflow-wrap:anywhere}
+.camp-tag{color:var(--gold);font-size:15px;margin-top:4px;font-weight:600}.camp-date{font-size:13px;opacity:.85;margin-top:6px;display:flex;gap:6px;align-items:center}
+.camp-acts{display:flex;gap:8px;flex:none}.camp-btn{width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;display:grid;place-items:center}
+.camp-kpis{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:16px}
+.camp-kpis>*{display:block;text-align:left;color:#fff;background:rgba(255,255,255,.13);border-radius:14px;padding:10px 12px;min-width:0}
+.camp-kpis b{display:block;font-size:20px;line-height:1.25;overflow-wrap:anywhere}.camp-kpis span{display:block;font-size:12px;opacity:.85}
+.camp-kpis i{display:block;height:5px;border-radius:3px;background:rgba(255,255,255,.22);margin-top:7px;overflow:hidden}.camp-kpis em{display:block;height:100%;background:var(--gold)}
+.camp-themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}.camp-themes button{height:54px;border-radius:12px;color:#fff;font-size:13px;font-weight:600;border:3px solid transparent}.camp-themes button.on{border-color:var(--text)}
+.camp-cover{display:flex;flex-direction:column;gap:8px}.camp-cover img{width:100%;max-height:120px;object-fit:cover;border-radius:12px}
+.bud-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.bud-tile{display:block;text-align:left;color:var(--text);background:var(--surface);border-radius:16px;padding:12px 14px;min-width:0}.bud-tile span{display:block;font-size:13px;color:var(--text-2)}.bud-tile b{display:block;font-size:21px;overflow-wrap:anywhere}
+.bud-tile.tap b{color:var(--accent)}.bud-tile.good b{color:var(--green)}.bud-tile.bad b{color:var(--red)}
+.bud-warn{color:var(--red);font-size:14px;margin:0 4px 10px}
+.bud-table{background:var(--surface);border-radius:16px;overflow:hidden}
+.bud-row{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr)) minmax(0,1.6fr);gap:10px;align-items:center;width:100%;text-align:left;color:var(--text);padding:11px 16px;border-bottom:.5px solid var(--sep);font-size:14px}
+.bud-row.head{font-size:12px;font-weight:600;color:var(--text-2)}.bud-row.total{font-weight:700;border-bottom:0}
+.bud-n{display:flex;align-items:center;gap:8px;font-weight:600;min-width:0;overflow-wrap:anywhere}.bud-n i{width:10px;height:10px;border-radius:50%;flex:none}
+.bud-row.over .bud-v{color:var(--red)}
+.bud-bar{display:flex;align-items:center;gap:8px;position:relative}.bud-row:not(.head) .bud-bar:not(.plain){height:7px;border-radius:4px;background:var(--fill);margin-right:44px}
+.bud-bar em{height:100%;border-radius:4px}.bud-bar small{position:absolute;left:calc(100% + 8px);font-size:12px;color:var(--text-2)}
+.bud-foot{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:12px 4px;font-size:13px;color:var(--text-2)}
+.input.num{width:150px;text-align:right}
+@media (max-width:700px){
+  .camp-hero{padding:16px 14px 12px}.camp-top h1{font-size:23px}.camp-art{right:40px;opacity:.3}
+  .camp-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.camp-kpis b{font-size:17px}
+  .bud-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.bud-tile b{font-size:18px}
+  .bud-row{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:6px}.bud-row.head{display:none}
+  .bud-n{grid-column:1/-1}.bud-v::before{content:attr(data-l);display:block;font-size:11px;color:var(--text-2);font-weight:500}
+  .bud-bar{grid-column:1/-1}.bud-bar.plain{display:none}
+}
 .phead{display:flex;align-items:flex-start;gap:12px;margin:4px 4px 12px}
 .phead .pdot{margin-top:12px}
 .phead h1{font-size:30px;line-height:1.15;font-weight:700;letter-spacing:.2px;margin:0;overflow-wrap:anywhere}
@@ -1157,7 +1190,7 @@ var TABLES = {
   teams:      ['id','propertyCode','name','color','createdAt'],
   users:      ['id','propertyCode','teamId','username','name','jobTitle','role','status','pinHash','salt','failed','lockedUntil','avatarColor','createdAt','approvedBy','approvedAt','photo','photoV','teamIds'],
   sessions:   ['id','userId','createdAt','lastSeen'],
-  projects:   ['id','teamId','name','color','icon','description','ownerId','status','due','createdBy','createdAt','updatedAt','archived','stages','shareTeams','access','members','managers'],
+  projects:   ['id','teamId','name','color','icon','description','ownerId','status','due','createdBy','createdAt','updatedAt','archived','stages','shareTeams','access','members','managers','campaign','budget'],
   tasks:      ['id','teamId','projectId','parentId','title','notes','status','priority','assignees','due','createdBy','createdAt','updatedAt','completedAt','order','attachments','repeat','nextId','repeatOn','subStages'],
   comments:   ['id','teamId','taskId','userId','text','createdAt','parentId','reactions','editedAt','files'],
   activity:   ['id','teamId','userId','type','refId','text','targets','createdAt'],
@@ -1167,7 +1200,7 @@ var TABLES = {
   calfeeds:   ['id','userId','key','mode','events','syncedAt','createdAt','diag'],
   meetings:   ['id','teamId','by','title','start','end','loc','link','people','createdAt','updatedAt']
 };
-var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1, people: 1, files: 1 };
+var JSON_COLS = { projects: 1, tasks: 1, palette: 1, assignees: 1, attachments: 1, targets: 1, reactions: 1, teamIds: 1, stages: 1, subStages: 1, shareTeams: 1, mentions: 1, members: 1, managers: 1, events: 1, people: 1, files: 1, campaign: 1, budget: 1 };
 var REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅', '🙏', '🔥'];
 var DEFAULT_STAGES = [
   { id: 'todo', name: 'To Do', color: 'gray' }, { id: 'doing', name: 'In Progress', color: 'blue' },
@@ -1323,6 +1356,30 @@ function canSeeProject(u, p) {
   if (HO[u.id] && HO[u.id].p[p.id]) return true;
   if (p.access === 'private') return listOf(p.members).indexOf(u.id) >= 0;
   var ts = userTeams(u); return projTeams(p).some(function (t) { return ts.indexOf(t) >= 0; });
+}
+/* ---------- campaigns: a theme, a key date and a budget on a project ---------- */
+var CAMPAIGN_THEMES = ['ramadan', 'eid', 'festive', 'summer', 'brand'];
+function objOf_(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function money_(v) { var n = Math.round(Number(v) * 100) / 100; return n > 0 ? Math.min(n, 1e10) : 0; }
+function isDay_(v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')); }
+function dayMs_(d) { return Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)); }
+/* Only the people who run a project see its money. */
+function projectFor_(u, p) {
+  if (!p || p.budget === undefined || canManageProject(u, p)) return p;
+  var c = {}; Object.keys(p).forEach(function (k) { if (k !== 'budget') c[k] = p[k]; }); return c;
+}
+function cleanCampaign_(c) {
+  c = objOf_(c);
+  var out = { on: truthy(c.on), theme: CAMPAIGN_THEMES.indexOf(c.theme) >= 0 ? c.theme : 'ramadan', start: isDay_(c.start) ? c.start : '',
+    tagline: str(c.tagline, 80), cover: c.cover ? cleanImage(c.cover) : '' };
+  if (JSON.stringify(out).length > 49000) fail('That cover image is too large. Try a smaller one.');
+  return out;
+}
+function cleanBudget_(b) {
+  b = objOf_(b);
+  return { total: money_(b.total), lines: (Array.isArray(b.lines) ? b.lines : []).slice(0, 60).map(function (l) {
+    return { id: str(l.id, 40), stage: str(l.stage, 40), name: str(l.name, 60), planned: money_(l.planned), committed: money_(l.committed), actual: money_(l.actual) };
+  }) };
 }
 function canManageProject(u, p) { return isAdmin(u) || isProjectManager(u, p) || projTeams(p).some(function (t) { return canManageTeam(u, t); }); }
 function projectPeople(DB, p) {
@@ -1578,7 +1635,8 @@ var ACTIONS = {
       me: publicUser(u),
       properties: DB.all('properties').map(publicProperty),
       teams: DB.all('teams'), users: users,
-      projects: projects, tasks: tasks,
+      projects: projects.map(function (p) { return projectFor_(u, p); }), tasks: tasks,
+      features: { campaign: 1 },
       comments: DB.all('comments').filter(function (c) { return tIds[c.taskId]; }),
       handovers: DB.all('handovers').filter(function (h) { return admin || h.fromId === u.id || h.toId === u.id || (u.role === 'head' && mine.indexOf(h.teamId) >= 0); }),
       activity: activity,
@@ -1591,6 +1649,23 @@ var ACTIONS = {
   },
 
   /* ---------- projects ---------- */
+  saveCampaign: function (DB, r) {
+    var u = auth(DB, r.token), p = DB.get('projects', str(r.projectId));
+    if (!p || !canSeeProject(u, p)) fail('That project no longer exists.');
+    if (!canManageProject(u, p)) fail('Only this project’s managers can change its campaign and budget.');
+    var old = objOf_(p.campaign), now = nowISO(), f = { updatedAt: now };
+    if (r.campaign !== undefined) f.campaign = cleanCampaign_(r.campaign);
+    if (r.budget !== undefined) f.budget = cleanBudget_(r.budget);
+    // moving the key date can carry every unfinished due date with it
+    var days = truthy(r.shift) && isDay_(old.start) && f.campaign && f.campaign.start ? Math.round((dayMs_(f.campaign.start) - dayMs_(old.start)) / 86400000) : 0;
+    var move = function (d) { return new Date(dayMs_(d) + days * 86400000).toISOString().slice(0, 10); };
+    if (days && isDay_(p.due)) f.due = move(p.due);
+    DB.update('projects', p.id, f);
+    if (days) DB.all('tasks').filter(function (t) { return t.projectId === p.id && isDay_(t.due) && !t.completedAt; })
+      .forEach(function (t) { DB.update('tasks', t.id, { due: move(t.due), updatedAt: now }); });
+    return DB.get('projects', p.id);
+  },
+
   saveProject: function (DB, r) {
     var u = auth(DB, r.token), p = r.project || {};
     var fields = { name: str(p.name, 80), color: str(p.color, 20) || 'blue', icon: str(p.icon, 8), description: str(p.description, 2000),
@@ -1649,6 +1724,9 @@ var ACTIONS = {
     var proj = { id: uid('p'), teamId: teamId, name: name, color: src.color || 'blue', icon: src.icon || '', description: /^template\b/i.test(src.name) ? '' : (src.description || ''), ownerId: u.id,
       status: 'on_track', due: move(src.due), createdBy: u.id, createdAt: now, updatedAt: now, archived: false, stages: src.stages || [],
       shareTeams: teamId === src.teamId ? (src.shareTeams || []) : [], access: 'team', members: [], managers: [] };
+    var camp = objOf_(src.campaign), bud = objOf_(src.budget);
+    if (camp.on) proj.campaign = { on: true, theme: camp.theme, start: '', tagline: camp.tagline || '', cover: camp.cover || '' };
+    if (camp.on && canManageProject(u, src)) proj.budget = { total: bud.total || 0, lines: (bud.lines || []).map(function (l) { return { id: l.id, stage: l.stage, name: l.name, planned: l.planned, committed: 0, actual: 0 }; }) };
     DB.insert('projects', proj);
     var ids = {}; tasks.forEach(function (t) { ids[t.id] = uid('t'); });
     tasks.sort(function (a, b) { return (a.parentId ? 1 : 0) - (b.parentId ? 1 : 0); }).forEach(function (t) {
@@ -2163,7 +2241,7 @@ var ACTIONS = {
     DB.all('tasks').filter(function (t) { return t.projectId === p.id && !t.parentId && ids.indexOf(t.status) < 0; })
       .forEach(function (t) { DB.update('tasks', t.id, { status: ids[0], updatedAt: nowISO() }); });
     DB.update('projects', p.id, { stages: out, updatedAt: nowISO() });
-    return DB.get('projects', p.id);
+    return projectFor_(u, DB.get('projects', p.id));
   },
 
   updateProfile: function (DB, r) {
@@ -2775,7 +2853,8 @@ function readableHex(hex, dark) {
 }
 function accentChoice() { return (Session.token && store.get(accentKey(), '')) || ''; }
 function applyAccent(color) {
-  const c = accentChoice() || color || (Session.token && S.data ? currentProperty().color : (store.get('orbit_last', {}).color || 'blue'));
+  const themed = Session.token && S.data && S.view === 'project' ? themeAccent(projById(S.projectId)) : '';
+  const c = themed || accentChoice() || color || (Session.token && S.data ? currentProperty().color : (store.get('orbit_last', {}).color || 'blue'));
   const root = document.documentElement.style;
   if (c && c[0] === '#') { const v = readableHex(c, isDark()); root.setProperty('--accent', v); root.setProperty('--on-accent', lum(hexRgb(v)) > .45 ? '#000000' : '#FFFFFF'); }
   else { root.setProperty('--accent', cvar(c)); root.setProperty('--on-accent', '#FFFFFF'); }
@@ -2841,7 +2920,7 @@ const Outbox = {
       if (!r.ok) { bad = true; toast(r.error, true); return; }
       const op = batch[i], d = r.data;
       if (op.action === 'saveTask') upsert('tasks', d);
-      else if (op.action === 'saveProject' || (op.action === 'saveStages' && !op.taskId)) upsert('projects', d);
+      else if (op.action === 'saveProject' || (op.action === 'saveStages' && !op.taskId) || op.action === 'saveCampaign') upsert('projects', d);
       else if (op.action === 'saveStages') upsert('tasks', d);
       else if (op.action === 'addComment' || op.action === 'reactComment' || op.action === 'editComment') upsert('comments', d);
       else if (op.action === 'saveMeeting') { S.data.meetings = S.data.meetings || []; upsert('meetings', d); }
@@ -2899,6 +2978,18 @@ function applyLocal(o) {
       if (x) Object.assign(x, p, { updatedAt: now });
       else D().projects.push(Object.assign({ description: '', status: 'on_track', due: '', ownerId: me().id, createdBy: me().id, createdAt: now, updatedAt: now, archived: false }, p));
       break;
+    }
+    case 'saveCampaign': {
+      const x = projById(o.projectId); if (!x) break;
+      const was = x.campaign && x.campaign.start, days = o.shift && was && o.campaign && o.campaign.start ? daysBetween(was, o.campaign.start) : 0;
+      if (o.campaign) x.campaign = o.campaign;
+      if (o.budget) x.budget = o.budget;
+      if (days) {
+        const move = d => { const n = parseDay(d); n.setDate(n.getDate() + days); return isoDay(n); };
+        if (x.due) x.due = move(x.due);
+        D().tasks.filter(t => t.projectId === x.id && t.due && !t.completedAt).forEach(t => { t.due = move(t.due); t.updatedAt = now; });
+      }
+      x.updatedAt = now; break;
     }
     case 'saveMeeting': { const m = o.meeting, arr = (S.data.meetings = S.data.meetings || []), ex = arr.find(x => x.id === m.id);
       const v = Object.assign({}, ex || { teamId: me().teamId, by: me().id, createdAt: now }, m, { updatedAt: now });
@@ -3519,14 +3610,162 @@ function projectsHtml() {
     ${archived.length ? `<div class="section-title">Archived</div><div class="menu">${archived.map(p => `<button class="li" data-act="openProject" data-id="${p.id}" style="--inset:44px">${pdot(p)}<span class="lbl">${esc(p.name)}</span><span class="chev">${ic('chevR', 's')}</span></button>`).join('')}</div>` : ''}`;
 }
 
+/* ---------------- campaign projects: themed banner, countdown and budget ---------------- */
+const CTHEMES = {
+  ramadan: { l: 'Ramadan', g: ['#1f8a7d', '#0d534d', '#082f2c'], gold: '#e9c97b', accent: '#0f7f73', art: 'moon' },
+  eid: { l: 'Eid', g: ['#7a4fb0', '#4a2a78', '#241243'], gold: '#f0cf85', accent: '#7a4fb0', art: 'moon' },
+  festive: { l: 'Festive', g: ['#b3343c', '#7a1622', '#2f0a10'], gold: '#f3d58c', accent: '#b3343c', art: 'star' },
+  summer: { l: 'Summer', g: ['#f2994a', '#d9593a', '#7a2a4a'], gold: '#ffe6a3', accent: '#d9632f', art: 'sun' },
+  brand: { l: 'Project colour', g: null, gold: '#ffffff', accent: '', art: '' }
+};
+const campOf = p => p && p.campaign && !Array.isArray(p.campaign) && p.campaign.on ? p.campaign : null;
+const budOf = p => { const b = (p && p.budget) || {}; return { total: +b.total || 0, lines: Array.isArray(b.lines) ? b.lines : [] }; };
+const themeOf = c => CTHEMES[c && c.theme] || CTHEMES.ramadan;
+const themeAccent = p => { const c = campOf(p); if (!c) return ''; return themeOf(c).accent || p.color || ''; };
+const themeBg = (p, t) => t.g ? `linear-gradient(135deg,${t.g[0]},${t.g[1]} 52%,${t.g[2]})` : `linear-gradient(135deg,${cvar(p.color)},color-mix(in srgb,${cvar(p.color)} 45%,#000))`;
+const aed = n => 'AED ' + Math.round(+n || 0).toLocaleString('en-US');
+const sumOf = (rows, k) => rows.reduce((a, x) => a + (+x[k] || 0), 0);
+const daysBetween = (a, b) => Math.round((parseDay(b) - parseDay(a)) / 86400000);
+function campArt(t) {
+  const g = t.gold;
+  const lantern = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})" fill="none" stroke="${g}" stroke-width="2"><path d="M0 -${(y / k).toFixed(0)}V-18M-9 -18h18M-12 -12Q0 -22 12 -12L16 8 8 24H-8L-16 8ZM-6 -14L-8 8 -3 23M6 -14L8 8 3 23M-5 30h10"/></g>`;
+  if (t.art === 'moon') return `<svg class="camp-art" viewBox="0 0 220 130" preserveAspectRatio="xMaxYMin slice" aria-hidden="true">${lantern(62, 46, .8)}${lantern(108, 70, 1)}<path fill="${g}" d="M188 18a30 30 0 1 0 14 48 25 25 0 0 1-14-48z"/></svg>`;
+  if (t.art === 'star') return `<svg class="camp-art" viewBox="0 0 220 130" preserveAspectRatio="xMaxYMin slice" fill="${g}" aria-hidden="true"><path d="M170 18l8 20 21 2-16 14 5 21-18-11-18 11 5-21-16-14 21-2z"/><circle cx="110" cy="30" r="3"/><circle cx="86" cy="72" r="2"/><circle cx="208" cy="96" r="3"/><circle cx="128" cy="94" r="2"/></svg>`;
+  if (t.art === 'sun') return `<svg class="camp-art" viewBox="0 0 220 130" preserveAspectRatio="xMaxYMin slice" aria-hidden="true"><circle cx="178" cy="34" r="22" fill="${g}"/><path stroke="${g}" stroke-width="4" stroke-linecap="round" d="M178 2v-6M210 34h8M146 34h-8M201 11l6-6M155 11l-6-6M201 57l6 6M155 57l-6 6M178 66v8"/></svg>`;
+  return '';
+}
+/* Days to go before the key date, or which day of the campaign it is. */
+function countdown(c) {
+  if (!c.start) return null;
+  const n = daysBetween(todayStr(), c.start);
+  return n > 0 ? { n, l: n === 1 ? 'day to go' : 'days to go' } : n === 0 ? { n: 1, l: 'starts today', day: true } : { n: 1 - n, l: 'campaign day', day: true };
+}
+function campStats(p) {
+  const top = topTasks(p.id), steps = top.flatMap(t => subtasks(t.id)), all = steps.length ? steps : top;
+  const done = all.filter(isDone).length, today = todayStr();
+  const late = top.concat(steps).filter(t => !isDone(t) && t.due && t.due < today).length;
+  return { done, total: all.length, word: steps.length ? 'steps' : 'tasks', late };
+}
+/* One row per stage, plus any extra lines such as a contingency. */
+function budgetRows(p) {
+  const b = budOf(p), stages = stageList(p).filter(s => s.id !== 'done'), used = {};
+  const rows = stages.map(sg => { const l = b.lines.find(x => x.stage === sg.id); if (l) used[l.id] = 1; return Object.assign({ id: sg.id, planned: 0, committed: 0, actual: 0 }, l || {}, { stage: sg.id, name: sg.name, color: sg.color, fixed: true }); });
+  b.lines.forEach(l => { if (!used[l.id] && !stages.some(s => s.id === l.stage)) rows.push(Object.assign({ color: 'gray' }, l, { fixed: false })); });
+  return rows;
+}
+function campBanner(p, c) {
+  const t = themeOf(c), cd = countdown(c), st = campStats(p), money = canManageProj(p), b = budOf(p), spent = sumOf(budgetRows(p), 'actual');
+  const bg = c.cover ? `linear-gradient(100deg,rgba(0,0,0,.76),rgba(0,0,0,.56) 55%,rgba(0,0,0,.38)),url(&quot;${esc(c.cover)}&quot;) center/cover` : themeBg(p, t);
+  const pct = (a, z) => z ? Math.min(100, Math.round(a / z * 100)) : 0;
+  return `<div class="camp-hero" style="background:${bg};--gold:${t.gold}">${c.cover ? '' : campArt(t)}
+    <div class="camp-top"><div style="min-width:0"><h1>${esc(p.name)}</h1>${c.tagline ? `<div class="camp-tag">${esc(c.tagline)}</div>` : ''}${c.start ? `<div class="camp-date">${ic('cal', 'xs')} Day 1 · ${fmtDay(c.start)}</div>` : ''}</div>
+      <div class="camp-acts"><button class="camp-btn" data-act="exportMenu" aria-label="Export project">${ic('download', 's')}</button><button class="camp-btn" data-act="projMenu" aria-label="Project options">${ic('more', 's')}</button></div></div>
+    <div class="camp-kpis">
+      ${cd ? `<div><b class="tnum">${cd.day && cd.l === 'campaign day' ? 'Day ' + cd.n : cd.day ? 'Today' : cd.n}</b><span>${cd.day && cd.l === 'campaign day' ? 'of the campaign' : cd.l}</span></div>` : money ? `<button data-act="campSetup"><b>Set date</b><span>for the countdown</span></button>` : ''}
+      <div><b class="tnum">${st.done} / ${st.total}</b><span>${st.word} done</span><i><em style="width:${pct(st.done, st.total)}%"></em></i></div>
+      ${money ? `<button data-act="mode" data-m="budget"><b class="tnum">${aed(spent)}</b><span>${b.total ? 'spent of ' + aed(b.total) : 'spent · set the budget'}</span><i><em style="width:${pct(spent, b.total)}%"></em></i></button>` : ''}
+      <div><b class="tnum">${st.late}</b><span>overdue</span></div>
+    </div></div>`;
+}
+function budgetHtml(p) {
+  const rows = budgetRows(p), b = budOf(p), planned = sumOf(rows, 'planned'), committed = sumOf(rows, 'committed'), spent = sumOf(rows, 'actual'), left = b.total - committed;
+  const tile = (l, v, cls, extra) => `<${extra ? 'button data-act="budTotal"' : 'div'} class="bud-tile ${cls || ''}"><span>${l}</span><b class="tnum">${v}</b></${extra ? 'button' : 'div'}>`;
+  const row = r => {
+    const pc = r.planned ? Math.round(r.committed / r.planned * 100) : 0, over = r.committed > r.planned || r.actual > (r.planned || r.committed);
+    return `<button class="bud-row ${over && (r.committed || r.actual) ? 'over' : ''}" data-act="budLine" data-id="${esc(r.id)}">
+      <span class="bud-n"><i style="background:${cvar(r.color)}"></i>${esc(r.name)}</span>
+      <span class="bud-v tnum" data-l="Planned">${r.planned ? aed(r.planned) : '—'}</span><span class="bud-v tnum" data-l="Committed">${r.committed ? aed(r.committed) : '—'}</span><span class="bud-v tnum" data-l="Spent">${r.actual ? aed(r.actual) : '—'}</span>
+      <span class="bud-bar"><em style="width:${Math.min(100, r.planned ? pc : r.committed ? 100 : 0)}%;background:${over && (r.committed || r.actual) ? 'var(--red)' : cvar(r.color)}"></em><small class="tnum">${r.planned ? pc + '%' : ''}</small></span></button>`;
+  };
+  return `<div class="bud-tiles">${tile('Total budget', b.total ? aed(b.total) : 'Set amount', 'tap', true)}${tile('Committed', aed(committed))}${tile('Actual spent', aed(spent))}${tile('Left to commit', b.total ? (left < 0 ? '−' : '') + aed(Math.abs(left)) : '—', b.total ? (left < 0 ? 'bad' : 'good') : '')}</div>
+    ${b.total && planned > b.total ? `<p class="bud-warn">The planned amounts add up to ${aed(planned)}, which is ${aed(planned - b.total)} over the total budget.</p>` : ''}
+    <div class="bud-table"><div class="bud-row head"><span class="bud-n">Category</span><span class="bud-v">Planned</span><span class="bud-v">Committed</span><span class="bud-v">Spent</span><span class="bud-bar">Committed against plan</span></div>
+    ${rows.map(row).join('')}
+    <div class="bud-row total"><span class="bud-n">Total</span><span class="bud-v tnum" data-l="Planned">${aed(planned)}</span><span class="bud-v tnum" data-l="Committed">${aed(committed)}</span><span class="bud-v tnum" data-l="Spent">${aed(spent)}</span><span class="bud-bar plain"></span></div></div>
+    <div class="bud-foot"><button class="btn sm gray" data-act="budAdd">${ic('plus', 's')}<span>Add line</span></button><span>Only this project’s managers can see the budget. Tap a line to enter amounts.</span></div>`;
+}
+const numIn = (id, label, v) => `<div class="li"><span class="lbl">${label}</span><input class="input num" id="${id}" type="number" inputmode="decimal" min="0" step="any" value="${v || ''}" placeholder="0" aria-label="${label} in AED"></div>`;
+function saveBudget(p, budget) { op({ action: 'saveCampaign', projectId: p.id, budget }); render({ soft: true }); }
+function budLineDialog(p, id) {
+  const r = id ? budgetRows(p).find(x => x.id === id) : { id: uidC('b'), stage: '', name: '', planned: 0, committed: 0, actual: 0, fixed: false };
+  if (!r) return;
+  openDialog({ title: id ? r.name : 'New Budget Line', body: `
+    ${r.fixed ? '' : `<input class="input" id="bl-name" placeholder="Name, e.g. Contingency" maxlength="60" value="${esc(r.name)}" aria-label="Line name" style="margin-bottom:12px">`}
+    <div class="section-title">Amounts in AED</div><div class="menu">${numIn('bl-planned', 'Planned', r.planned)}${numIn('bl-committed', 'Committed', r.committed)}${numIn('bl-actual', 'Spent', r.actual)}</div>
+    <p class="section-foot">Committed is what has been agreed or ordered. Spent is what has been invoiced or paid.</p>
+    ${!r.fixed && id ? '<div class="menu" style="margin-top:12px"><button class="li" id="bl-del" style="color:var(--red)">Delete this line</button></div>' : ''}`,
+    onOpen: root => {
+      const del = $('#bl-del', root);
+      if (del) del.onclick = () => { const b = budOf(p); closeDialog(); saveBudget(p, { total: b.total, lines: b.lines.filter(l => l.id !== r.id) }); };
+    },
+    onOk: root => {
+      const name = r.fixed ? r.name : $('#bl-name', root).value.trim(); if (!name) { toast('Give the line a name.', true); return false; }
+      const val = k => Math.max(0, +$('#bl-' + k, root).value || 0);
+      const b = budOf(projById(p.id)), line = { id: r.id, stage: r.stage || '', name, planned: val('planned'), committed: val('committed'), actual: val('actual') };
+      const i = b.lines.findIndex(l => l.id === r.id), lines = b.lines.slice(); if (i >= 0) lines[i] = line; else lines.push(line);
+      saveBudget(p, { total: b.total, lines }); toast('Budget saved');
+    } });
+}
+function budTotalDialog(p) {
+  openDialog({ title: 'Total Budget', body: `<div class="menu">${numIn('bt-total', 'Total in AED', budOf(p).total)}</div>`,
+    onOk: root => { saveBudget(p, { total: Math.max(0, +$('#bt-total', root).value || 0), lines: budOf(projById(p.id)).lines }); toast('Budget saved'); } });
+}
+function campDialog(p) {
+  if (!(D().features || {}).campaign) { toast('Update Code.gs in Apps Script first, then refresh Orbit.', true); return; }
+  const old = campOf(p) || (p.campaign && !Array.isArray(p.campaign) ? p.campaign : {});
+  let theme = old.theme || 'ramadan', cover = old.cover || '';
+  openDialog({ title: 'Campaign & Theme', body: `
+    <div class="menu"><div class="li"><span class="lbl">Campaign project<div class="sub" style="font-size:13px">Banner, countdown and budget</div></span><label class="switch"><input type="checkbox" id="cp-on" ${campOf(p) || !old.theme ? 'checked' : ''} aria-label="Campaign project"><span></span></label></div></div>
+    <div class="section-title">Theme</div><div class="camp-themes">${Object.keys(CTHEMES).map(k => `<button type="button" data-th="${k}" class="${k === theme ? 'on' : ''}" style="background:${themeBg(p, CTHEMES[k])}">${CTHEMES[k].l}</button>`).join('')}</div>
+    <input class="input" id="cp-tag" placeholder="Tagline (optional)" maxlength="80" value="${esc(old.tagline || '')}" aria-label="Tagline" style="margin-top:12px">
+    <div class="section-title">Key Date</div><div class="menu"><div class="li"><span class="lbl">Day 1</span><input type="date" class="date" id="cp-start" value="${esc(old.start || '')}" aria-label="Day 1"></div>
+      ${old.start ? `<div class="li"><span class="lbl">Move due dates with it<div class="sub" style="font-size:13px">Unfinished tasks shift by the same number of days</div></span><label class="switch"><input type="checkbox" id="cp-shift" checked aria-label="Move due dates with Day 1"><span></span></label></div>` : ''}</div>
+    <div class="section-title">Cover Image</div><div class="camp-cover"><img id="cp-img" alt="Cover preview" ${cover ? `src="${esc(cover)}"` : 'hidden'}><div><button type="button" class="btn sm gray" id="cp-pick">Choose image</button> <button type="button" class="btn sm plain" id="cp-nocover" ${cover ? '' : 'hidden'}>Remove</button></div></div>`,
+    onOpen: root => {
+      $$('[data-th]', root).forEach(x => x.onclick = () => { theme = x.dataset.th; $$('[data-th]', root).forEach(y => y.classList.toggle('on', y === x)); Motion.haptic(); });
+      const show = () => { const im = $('#cp-img', root); if (cover) { im.src = cover; im.hidden = false; } else { im.hidden = true; im.removeAttribute('src'); } $('#cp-nocover', root).hidden = !cover; };
+      $('#cp-pick', root).onclick = () => {
+        const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+        // a detailed photo may not fit one cell at full size, so try smaller ones before giving up
+        inp.onchange = async () => {
+          const f = inp.files[0]; if (!f) return;
+          for (const max of [960, 720, 540, 400]) {
+            try { cover = await readImage(f, { max, limit: 46000 }); show(); return; }
+            catch (e) { if (max === 400) toast(e.message, true); }
+          }
+        };
+        inp.click();
+      };
+      $('#cp-nocover', root).onclick = () => { cover = ''; show(); };
+    },
+    onOk: root => {
+      const campaign = { on: $('#cp-on', root).checked, theme, start: $('#cp-start', root).value, tagline: $('#cp-tag', root).value.trim(), cover };
+      const shift = !!($('#cp-shift', root) && $('#cp-shift', root).checked && campaign.start && campaign.start !== old.start);
+      op({ action: 'saveCampaign', projectId: p.id, campaign, shift });
+      render(); toast(shift ? 'Saved. Due dates moved.' : 'Campaign saved');
+    } });
+}
+/* The campaign summary at the top of an exported project. */
+function campDocHtml(p) {
+  const c = campOf(p); if (!c) return '';
+  const e = esc, cd = countdown(c), rows = budgetRows(p), b = budOf(p);
+  const head = `<p><b>${e(c.tagline || themeOf(c).l + ' campaign')}</b>${c.start ? ` · Day 1: ${fmtDay(c.start)}` : ''}${cd ? ` · ${cd.l === 'campaign day' ? 'Day ' + cd.n : cd.day ? 'Starts today' : cd.n + ' ' + cd.l}` : ''}</p>`;
+  if (!canManageProj(p)) return head;
+  const cells = r => ['planned', 'committed', 'actual'].map(k => `<td>${aed(r[k])}</td>`).join('');
+  return head + `<h2>Budget <span class="mute">${b.total ? 'total ' + aed(b.total) : 'total not set'}</span></h2><table><thead><tr><th style="width:40%">Category</th><th>Planned</th><th>Committed</th><th>Spent</th></tr></thead><tbody>${rows.map(r => `<tr><td>${e(r.name)}</td>${cells(r)}</tr>`).join('')}<tr><td><b>Total</b></td>${cells({ planned: sumOf(rows, 'planned'), committed: sumOf(rows, 'committed'), actual: sumOf(rows, 'actual') })}</tr></tbody></table>`;
+}
+
+function modesFor(p) {
+  return [['list', 'list', 'List'], ['board', 'board', 'Board'], ['calendar', 'cal', 'Calendar']].concat(campOf(p) && canManageProj(p) ? [['budget', 'chart', 'Budget']] : []);
+}
 function projectHtml() {
   const p = projById(S.projectId); if (!p) return '';
   const pr = progress(p.id), ps = PSTATUS[p.status] || PSTATUS.on_track;
   const people = [...new Set(topTasks(p.id).flatMap(t => t.assignees || []))];
-  const modes = [['list', 'list', 'List'], ['board', 'board', 'Board'], ['calendar', 'cal', 'Calendar']];
-  const body = S.mode === 'board' ? boardHtml(p) : S.mode === 'calendar' ? calendarHtml(p) : listHtml(p);
+  const camp = campOf(p), modes = modesFor(p), mode = modes.some(x => x[0] === S.mode) ? S.mode : 'list';
+  const body = mode === 'board' ? boardHtml(p) : mode === 'calendar' ? calendarHtml(p) : mode === 'budget' ? budgetHtml(p) : listHtml(p);
   const finished = pr.total > 0 && pr.done === pr.total && !p.archived && canManageProj(p);
-  return `<div class="phead"><div style="min-width:0;flex:1"><h1>${esc(p.name)}<button class="circle flat sm desk-more" data-act="projMenu" aria-label="Project options">${ic('more')}</button><button class="btn sm gray exp-btn" data-act="exportMenu" aria-label="Export project">${ic('download', 's')}<span>Export</span></button></h1>${p.description ? `<div class="desc sel">${linkText(p.description)}</div>` : ''}</div></div>
+  return `${camp ? campBanner(p, camp) : `<div class="phead"><div style="min-width:0;flex:1"><h1>${esc(p.name)}<button class="circle flat sm desk-more" data-act="projMenu" aria-label="Project options">${ic('more')}</button><button class="btn sm gray exp-btn" data-act="exportMenu" aria-label="Export project">${ic('download', 's')}<span>Export</span></button></h1>${p.description ? `<div class="desc sel">${linkText(p.description)}</div>` : ''}</div></div>`}
     ${finished ? `<div class="banner done-banner"><span class="ico" style="background:var(--green);border-radius:50%">${ic('check')}</span><div style="flex:1;min-width:0"><div class="t">All ${pr.total} tasks are done</div><div class="d">Archive the project to move it out of your project list. You can restore it any time.</div></div><button class="btn primary sm" data-act="archiveProject" data-id="${p.id}">Archive</button></div>` : ''}
     <div class="controls">
       <div class="pstats"><button data-act="projStatus" aria-label="Project status">${pillHtml(ps)}</button>
@@ -3535,12 +3774,12 @@ function projectHtml() {
       ${p.archived ? '<span class="pill role-pending">Archived</span>' : ''}</div>
       <span class="desk-avs">${avs(people, 5, '')}</span><span class="mob-avs">${avs(people, people.length > 3 ? 2 : 3, '')}</span>
       <span class="sp"></span>
-      <button class="btn sm gray mob-only-f" data-act="viewMenu">${ic((modes.find(x => x[0] === S.mode) || modes[0])[1], 's')}<span>${(modes.find(x => x[0] === S.mode) || modes[0])[2]}</span>${ic('chevD', 'xs')}</button>
-      <div class="seg desk-seg" id="seg-mode">${modes.map(([k, i, l]) => `<button class="${S.mode === k ? 'on' : ''}" data-act="mode" data-m="${k}" aria-label="${l} view">${ic(i, 's')}<span>${l}</span></button>`).join('')}</div>
-      <button class="btn sm ${pfCount() ? '' : 'gray'}" data-act="projFilter" style="${pfCount() ? 'background:var(--accent-soft)' : ''}">${ic('filter', 's')}<span>Filter${pfCount() ? ' · ' + pfCount() : ''}</span></button>
-      <button class="circle flat sm mob-more" data-act="projMenu" aria-label="Project options">${ic('more')}</button>
-      ${S.mode === 'board' && canEditStages(p) ? `<button class="btn sm gray desk-tool" data-act="editStages">${ic('plus', 's')}<span>Stage</span></button>` : ''}
-      ${S.mode === 'list' ? (() => { const all = allOpen(p); return `<button class="btn sm gray desk-tool" data-act="expandAll" data-on="${all ? 0 : 1}">${ic(all ? 'chevU' : 'chevD', 's')}<span>${all ? 'Collapse All' : 'Expand All'}</span></button>`; })() : ''}
+      <button class="btn sm gray mob-only-f" data-act="viewMenu">${ic((modes.find(x => x[0] === mode) || modes[0])[1], 's')}<span>${(modes.find(x => x[0] === mode) || modes[0])[2]}</span>${ic('chevD', 'xs')}</button>
+      <div class="seg desk-seg" id="seg-mode">${modes.map(([k, i, l]) => `<button class="${mode === k ? 'on' : ''}" data-act="mode" data-m="${k}" aria-label="${l} view">${ic(i, 's')}<span>${l}</span></button>`).join('')}</div>
+      ${mode === 'budget' ? '' : `<button class="btn sm ${pfCount() ? '' : 'gray'}" data-act="projFilter" style="${pfCount() ? 'background:var(--accent-soft)' : ''}">${ic('filter', 's')}<span>Filter${pfCount() ? ' · ' + pfCount() : ''}</span></button>`}
+      ${camp ? '' : `<button class="circle flat sm mob-more" data-act="projMenu" aria-label="Project options">${ic('more')}</button>`}
+      ${mode === 'board' && canEditStages(p) ? `<button class="btn sm gray desk-tool" data-act="editStages">${ic('plus', 's')}<span>Stage</span></button>` : ''}
+      ${mode === 'list' ? (() => { const all = allOpen(p); return `<button class="btn sm gray desk-tool" data-act="expandAll" data-on="${all ? 0 : 1}">${ic(all ? 'chevU' : 'chevD', 's')}<span>${all ? 'Collapse All' : 'Expand All'}</span></button>`; })() : ''}
     </div>${body}`;
 }
 /* Expand / collapse everything in the list view: stages and every task's subtasks. */
@@ -4526,6 +4765,10 @@ const ACT = {
   cellDue(el) { const i = $('input', el); try { i.showPicker(); } catch (e) { i.focus(); i.click(); } },
   pfClear() { S.pfs[S.projectId] = null; PF(); $('#menu').innerHTML = ''; render({ soft: true }); },
   projFilter(el) { filterPop(el); },
+  campSetup() { const p = projById(S.projectId); if (p) campDialog(p); },
+  budTotal() { const p = projById(S.projectId); if (p) budTotalDialog(p); },
+  budLine(el) { const p = projById(S.projectId); if (p) budLineDialog(p, el.dataset.id); },
+  budAdd() { const p = projById(S.projectId); if (p) budLineDialog(p, ''); },
   exportMenu(el) {
     const p = projById(S.projectId); if (!p) return;
     openMenu(el, [{ header: 'Export ' + p.name },
@@ -4699,7 +4942,7 @@ const ACT = {
     try { await run('deleteHandover', { id: el.dataset.id }, 'Handover deleted'); await sync({ force: true }); nav(() => { S.view = 'handovers'; }, 'pop'); } catch (e) { } },
   exportHandover(el) { const h = (D().handovers || []).find(x => x.id === el.dataset.id); if (h) deliverDoc(handoverDocHtml(h), (h.title.replace(/[\\/:*?"<>|]+/g, '').trim() || 'Handover') + ' - Orbit', 'pdf'); },
   viewMenu(el) {
-    const M = [['list', 'list', 'List'], ['board', 'board', 'Board'], ['calendar', 'cal', 'Calendar']];
+    const M = modesFor(projById(S.projectId));
     openMenu(el, M.map(([k, i, l]) => ({ label: l, icon: ic(i, 's'), checked: S.mode === k, onClick: () => ACT.mode({ dataset: { m: k } }) })));
   },
   homeScope(el) {
@@ -4919,7 +5162,7 @@ const ACT = {
       { label: 'Export HTML', icon: ic('download', 's'), onClick: () => exportProject(p, 'html') }, '-'] : [];
     const tpl = { label: 'Use as Template…', icon: ic('folder', 's'), onClick: () => templateDialog(p) }, lnk = { label: 'Copy Link', icon: ic('share', 's'), onClick: () => shareLink('project', p.id, p.name) };
     if (!canManageProj(p)) { openMenu(el, [...extra, lnk, tpl, '-', { label: 'Only this project’s managers can change it', icon: ic('lock', 's'), onClick: () => { } }]); return; }
-    const items = [...extra, { label: 'Edit Project', icon: ic('pencil', 's'), onClick: () => projectDialog(p) }, lnk, tpl,
+    const items = [...extra, { label: 'Edit Project', icon: ic('pencil', 's'), onClick: () => projectDialog(p) }, { label: 'Campaign & Theme…', icon: ic('flag', 's'), onClick: () => campDialog(p) }, lnk, tpl,
       { label: 'Edit Stages', icon: ic('board', 's'), onClick: () => stagesDialog(p) },
       hasDoneStage(stagesOf(p)) ? { label: 'Keep Completed Tasks in Their Stage', icon: ic('check', 's'), onClick: () => setDoneColumn(p, false) }
         : { label: 'Move Completed Tasks to a Done Column', icon: ic('done', 's'), onClick: () => setDoneColumn(p, true) },
@@ -5341,7 +5584,7 @@ footer{margin-top:26px;color:#8e8e93;font-size:11px;display:flex;justify-content
 </style></head><body>
 <header><span class="dot"></span><div style="flex:1;min-width:0"><h1>${e(p.name)}</h1>${p.description ? `<div class="desc">${e(p.description)}</div>` : ''}
 <div class="meta"><span><b>Team</b> ${e(team ? teamLabel(team) : '')}</span><span><b>Status</b> ${e(ps.l)}</span>${p.due ? `<span><b>Due</b> ${dfmt(p.due)}</span>` : ''}<span><b>Managers</b> ${people([...new Set([p.createdBy, ...(p.managers || [])])])}</span></div></div></header>
-<div class="kpis"><div class="kpi"><b>${pr.pct}%</b><span>Complete</span><div class="bar"><i style="width:${pr.pct}%"></i></div></div><div class="kpi"><b>${pr.total}</b><span>Tasks</span></div><div class="kpi"><b>${pr.total - pr.done}</b><span>Open</span></div><div class="kpi"><b style="color:${over ? '#ff3b30' : 'inherit'}">${over}</b><span>Overdue</span></div></div>
+${campDocHtml(p)}<div class="kpis"><div class="kpi"><b>${pr.pct}%</b><span>Complete</span><div class="bar"><i style="width:${pr.pct}%"></i></div></div><div class="kpi"><b>${pr.total}</b><span>Tasks</span></div><div class="kpi"><b>${pr.total - pr.done}</b><span>Open</span></div><div class="kpi"><b style="color:${over ? '#ff3b30' : 'inherit'}">${over}</b><span>Overdue</span></div></div>
 ${sections || '<p class="mute">No tasks yet.</p>'}
 <footer><span>Exported from ${e(CONFIG.APP_NAME)} by ${e(me().name)}</span><span>${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span></footer>
 </body></html>`);
