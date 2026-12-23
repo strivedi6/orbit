@@ -3125,8 +3125,10 @@ function render(opts = {}) {
     const sc = $('#sc');
     const keep = sc && key === lastKey ? sc.scrollTop : 0;
     const changed = key !== lastKey;
+    const side = changed ? 0 : boardLeft();
     app().innerHTML = shellHtml();
     const nsc = $('#sc'); if (nsc) nsc.scrollTop = keep;
+    setBoardLeft(side);
     lastKey = key;
     Motion.after(changed ? (Motion.nextKind || 'tab') : '', opts);
     Motion.nextKind = '';
@@ -3137,7 +3139,10 @@ function render(opts = {}) {
   autosize();
   syncHash();
 }
-function renderContent() { const pg = $('#page'); if (pg) { pg.innerHTML = viewHtml(); Motion.after('', {}); } }
+function renderContent() { const pg = $('#page'); if (pg) { const side = boardLeft(); pg.innerHTML = viewHtml(); setBoardLeft(side); Motion.after('', {}); } }
+/* A redraw replaces the board, so keep how far sideways the person had scrolled it. */
+function boardLeft() { const b = $('.board'); return b ? b.scrollLeft : 0; }
+function setBoardLeft(x) { const b = $('.board'); if (b && x) b.scrollLeft = x; }
 
 function shellHtml() {
   return `<div class="shell">${sidebarHtml()}
