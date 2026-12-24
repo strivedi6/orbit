@@ -6583,12 +6583,12 @@ function snowOn() { return store.get('orbit_snow', !matchMedia('(prefers-reduced
 window.Snow = (() => {
   const STEP = 3;
   // where snow may settle, and how deep it may get there (less where something sits just above)
-  // phones: the tab bar, profile picture and search button only
-  const PHONE = [['.tabbar', 24], ['.navbar .me-av', 16], ['.navbar [data-v="search"]', 16]];
-  const DESK = [['.sidebar', 17], ['.sidebar .me-btn .av', 13], ['.navbar .search.desk-only', 15], ['.navbar .btn.primary', 15], ['.camp-hero', 14],
-    ['#sc .board > .col', 14], ['#sc .smart > *', 14], ['#sc .pcard', 8], ['#sc .banner', 12], ['#sc .seg', 10], ['#sc .bud-tile', 12], ['#sc .bud-table', 12]];
+  // phones: the tab bar, + button, profile picture and search button only
+  const PHONE = [['.tabbar', 14], ['.fab', 11], ['.navbar .me-av', 10], ['.navbar [data-v="search"]', 10]];
+  const DESK = [['.sidebar', 11], ['.sidebar .me-btn .av', 8], ['.navbar .search.desk-only', 8], ['.navbar .btn.primary', 9], ['.camp-hero', 10],
+    ['#sc .board > .col', 10], ['#sc .smart > *', 10], ['#sc .pcard', 6], ['#sc .banner', 7], ['#sc .bud-tile', 8], ['#sc .bud-table', 8]];
   const piles = {}, pt = { x: -999, y: -999, vx: 0, vy: 0, t: 0 };
-  let back, front, b, f, w = 0, h = 0, flakes = [], balls = [], slides = [], caps = [], grain = null, grainDark = null, frame = null, last = 0;
+  let back, front, b, f, w = 0, h = 0, flakes = [], balls = [], slides = [], caps = [], frame = null, last = 0;
   const rnd = (a, z) => a + Math.random() * (z - a);
   const phone = () => innerWidth < 1024;
   function canvas(z) {
@@ -6604,7 +6604,7 @@ window.Snow = (() => {
     const r = Math.min(devicePixelRatio || 1, 2);
     w = innerWidth; h = innerHeight;
     [back, front].forEach(c => { c.width = w * r; c.height = h * r; c.style.width = w + 'px'; c.style.height = h + 'px'; c.getContext('2d').setTransform(r, 0, 0, r, 0, 0); });
-    const n = phone() ? 70 : 130;
+    const n = phone() ? 45 : 85;
     flakes = flakes.filter(x => x.x <= w).slice(0, n);
     while (flakes.length < n) flakes.push(newFlake(true));
   }
@@ -6624,7 +6624,7 @@ window.Snow = (() => {
         if (!hit || !el.contains(hit)) return;
         const x0 = r.left + round * .2, x1 = r.right - round * .2, n = Math.max(5, Math.round((x1 - x0) / STEP) + 1), max = Math.min(deep, r.top);
         const key = sel + '|' + k + '|' + n;
-        const P = piles[key] || (piles[key] = { s: Array.from({ length: n }, () => max * rnd(.45, .6)), seed: rnd(0, 99), rate: rnd(.6, 1.5), limit: rnd(.86, .97) });
+        const P = piles[key] || (piles[key] = { s: new Array(n).fill(0), rate: rnd(.6, 1.4), limit: rnd(.68, .8) });
         list.push({ r, rad: round, x0, x1, lo, hi, max, s: P.s, P, step: (x1 - x0) / (n - 1) });
       });
     });
@@ -6671,7 +6671,7 @@ window.Snow = (() => {
       const col = column(q.x);
       if (col) {
         const surface = col.top - col.s[col.i];
-        if (before <= surface && q.y >= surface) { col.s[col.i] = Math.min(col.c.max, col.s[col.i] + q.r * .9); flakes[n] = newFlake(false); return; }
+        if (before <= surface && q.y >= surface) { col.s[col.i] = Math.min(col.c.max, col.s[col.i] + q.r * .5); flakes[n] = newFlake(false); return; }
       }
       if (q.y > h + 5 || q.y < -30) flakes[n] = newFlake(false);
       if (q.x < -5) q.x = w + 5; else if (q.x > w + 5) q.x = -5;
@@ -6690,7 +6690,8 @@ window.Snow = (() => {
       const s = c.s, P = c.P; let sum = 0;
       for (let i = 0; i < s.length; i++) {
         if (i > 0 && i < s.length - 1) s[i] += ((s[i - 1] + s[i + 1]) / 2 - s[i]) * Math.min(1, dt * 1.6);
-        s[i] = Math.min(c.max, s[i] + dt * c.max * .022 * P.rate);
+        // collects slowly: about a minute from bare to heavy, thinner towards the ends
+        s[i] = Math.min(c.max, s[i] + dt * c.max * .012 * P.rate * Math.min(1, (Math.min(i, s.length - 1 - i) + 1) / 5));
         sum += s[i];
       }
       if (sum / s.length > c.max * P.limit) avalanche(c);
@@ -6704,55 +6705,45 @@ window.Snow = (() => {
   function avalanche(c) {
     const s = c.s, n = s.length, take = n <= 24 ? n : Math.round(rnd(.3, .6) * n), left = Math.random() < .5, from = left ? 0 : n - take;
     const pts = [];
-    for (let i = from; i < from + take; i++) { pts.push([c.x0 + i * c.step, c.r.top + drop(c, c.x0 + i * c.step), s[i]]); s[i] *= rnd(.12, .25); }
+    for (let i = from; i < from + take; i++) { pts.push([c.x0 + i * c.step, c.r.top + drop(c, c.x0 + i * c.step), s[i]]); s[i] = 0; }
     if (slides.length < 6) slides.push({ pts, x: 0, y: 0, vx: (left ? -1 : 1) * rnd(15, 45), vy: rnd(8, 30), age: 0 });
     for (let k = 0; k < 5 && balls.length < 30; k++) { const q = pts[Math.floor(rnd(0, pts.length))]; balls.push({ x: q[0], y: q[1] - 2, r: rnd(1.5, 3.5), vx: (left ? -1 : 1) * rnd(20, 90), vy: rnd(-40, 20) }); }
-    c.P.limit = rnd(.86, .97); c.P.rate = rnd(.6, 1.5);
+    c.P.limit = rnd(.68, .8); c.P.rate = rnd(.6, 1.4);
   }
-  function makeGrain(dark) {
-    const g = document.createElement('canvas'); g.width = g.height = 96;
-    const x = g.getContext('2d');
-    for (let i = 0; i < 620; i++) { x.fillStyle = Math.random() < .55 ? 'rgba(255,255,255,.95)' : dark ? 'rgba(130,145,175,.3)' : 'rgba(150,180,222,.34)'; x.fillRect(rnd(0, 96), rnd(0, 96), 1, 1); }
-    return f.createPattern(g, 'repeat');
-  }
-  // one heap of snow along a row of [x, surface, depth] points: rounded ends, lumpy top, soft shadow
-  function heap(pts, seed, dark, alpha) {
-    const n = pts.length; if (n < 3) return;
-    const top = pts.map(([x, y, d], k) => {
-      const end = Math.sqrt(Math.min(1, Math.min(k + .35, n - .65 - k) / Math.min(6, n / 3)));
-      const lump = 1 + .16 * Math.sin(k * .55 + seed) + .09 * Math.sin(k * 1.3 + seed * 2);
-      return [x, y - d * end * lump];
-    });
-    const trace = () => {
-      f.beginPath(); f.moveTo(pts[0][0] - 2, pts[0][1] + 3);
-      f.quadraticCurveTo(pts[0][0] - 3, top[0][1], top[0][0], top[0][1]);
-      for (let k = 1; k < n; k++) f.quadraticCurveTo(top[k - 1][0], top[k - 1][1], (top[k - 1][0] + top[k][0]) / 2, (top[k - 1][1] + top[k][1]) / 2);
-      f.quadraticCurveTo(pts[n - 1][0] + 3, top[n - 1][1], pts[n - 1][0] + 2, pts[n - 1][1] + 3);
-      for (let k = n - 1; k >= 0; k--) f.lineTo(pts[k][0], pts[k][1] + 2.5 + 1.6 * Math.sin(k * .45 + seed * 3));
+  // one smooth heap along a row of [x, surface, depth] points; bare stretches draw nothing
+  function heap(pts, dark, alpha) {
+    const n = pts.length; let k = 0;
+    while (k < n) {
+      if (pts[k][2] < .5) { k++; continue; }
+      let e = k; while (e + 1 < n && pts[e + 1][2] >= .5) e++;
+      const run = pts.slice(Math.max(0, k - 1), Math.min(n, e + 2));
+      const top = run.map(([x, y, d], i) => [x, y - (d < .5 ? 0 : d * Math.sqrt(Math.min(1, (Math.min(i, run.length - 1 - i) + .4) / 3)))]);
+      const last = run.length - 1;
+      f.beginPath(); f.moveTo(run[0][0], run[0][1] + 1);
+      f.lineTo(top[0][0], top[0][1]);
+      for (let i = 1; i <= last; i++) f.quadraticCurveTo(top[i - 1][0], top[i - 1][1], (top[i - 1][0] + top[i][0]) / 2, (top[i - 1][1] + top[i][1]) / 2);
+      f.lineTo(top[last][0], top[last][1]);
+      for (let i = last; i >= 0; i--) f.lineTo(run[i][0], run[i][1] + Math.min(1.5, run[i][2] * .4));
       f.closePath();
-    };
-    let hi = Infinity, lo = -Infinity; for (let k = 0; k < n; k++) { hi = Math.min(hi, top[k][1]); lo = Math.max(lo, pts[k][1] + 4); }
-    f.save(); f.globalAlpha = alpha;
-    f.translate(0, 2); trace(); f.fillStyle = dark ? 'rgba(0,0,0,.22)' : 'rgba(120,150,200,.16)'; f.fill(); f.translate(0, -2);
-    const g = f.createLinearGradient(0, hi, 0, lo);
-    g.addColorStop(0, dark ? '#f6f8fb' : '#fdfeff'); g.addColorStop(.55, dark ? '#e6eaf1' : '#eaf2fc'); g.addColorStop(1, dark ? '#c3cbda' : '#d3e2f6');
-    trace(); f.fillStyle = g; f.fill();
-    if (grain) { f.fillStyle = grain; f.fill(); }
-    if (!dark) { f.strokeStyle = 'rgba(140,170,215,.32)'; f.lineWidth = .75; f.stroke(); }
-    f.restore();
+      let hi = Infinity, lo = -Infinity; for (let i = 0; i <= last; i++) { hi = Math.min(hi, top[i][1]); lo = Math.max(lo, run[i][1] + 2); }
+      f.globalAlpha = alpha;
+      if (dark) f.fillStyle = 'rgb(232,235,240)';
+      else { const g = f.createLinearGradient(0, hi, 0, lo); g.addColorStop(0, '#e6f0fd'); g.addColorStop(1, '#c2d7f3'); f.fillStyle = g; }
+      f.fill(); f.globalAlpha = 1;
+      k = e + 1;
+    }
   }
   function paint() {
     const dark = isDark(), snow = dark ? '235,238,242' : '146,180,222';
-    if (grainDark !== dark) { grain = makeGrain(dark); grainDark = dark; }
     const dot = (x, o, r, a, col) => { x.fillStyle = 'rgba(' + (col || snow) + ',' + a + ')'; x.beginPath(); x.arc(o.x, o.y, r, 0, 6.2832); x.fill(); };
     b.clearRect(0, 0, w, h); f.clearRect(0, 0, w, h);
     flakes.forEach(q => dot(b, q, q.r, q.a));
     caps.forEach(c => {
       f.save(); f.beginPath(); f.rect(c.lo - 4, 0, c.hi - c.lo + 8, h); f.clip();
-      heap(c.s.map((v, k) => { const x = c.x0 + k * c.step; return [x, c.r.top + drop(c, x), v]; }), c.P.seed, dark, 1);
+      heap(c.s.map((v, k) => { const x = c.x0 + k * c.step; return [x, c.r.top + drop(c, x), v]; }), dark, 1);
       f.restore();
     });
-    slides.forEach(o => heap(o.pts.map(([x, y, d]) => [x + o.x, y + o.y, d * (1 - o.age * .5)]), 1, dark, Math.max(0, 1 - o.age / 1.1)));
+    slides.forEach(o => heap(o.pts.map(([x, y, d]) => [x + o.x, y + o.y, d * (1 - o.age * .5)]), dark, Math.max(0, 1 - o.age / 1.1)));
     balls.forEach(o => dot(f, o, o.r, 1, dark ? '235,238,242' : '222,235,250'));
   }
   function loop(t) {
@@ -6773,6 +6764,8 @@ window.Snow = (() => {
   }
   addEventListener('resize', () => { if (frame) resize(); });
   document.addEventListener('pointermove', move, { passive: true });
+  document.addEventListener('pointerdown', e => { pt.x = -999; move(e); }, { passive: true });
+  document.addEventListener('touchmove', e => { const t = e.touches[0]; if (t) move({ clientX: t.clientX, clientY: t.clientY, timeStamp: e.timeStamp }); }, { passive: true });
   sync();
   return { sync };
 })();
