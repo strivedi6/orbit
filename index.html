@@ -4057,7 +4057,8 @@ function settingsHtml() {
     <div class="section-title">Appearance</div>
     <div class="menu"><div class="li" style="flex-wrap:wrap"><span class="ico" style="background:var(--purple)">${ic('moon')}</span><span class="lbl">Theme</span>
       <div class="seg" id="seg-theme">${['system', 'light', 'dark'].map(t => `<button class="${theme === t ? 'on' : ''}" data-act="theme" data-t="${t}">${t === 'system' ? 'Automatic' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div></div>
-      ${accentPickHtml(prop)}</div>
+      ${accentPickHtml(prop)}
+      <div class="li"><span class="ico" style="background:var(--teal)">❄</span><span class="lbl">Snowfall<div class="sub" style="font-size:13px">Falls behind your tasks, on this device only</div></span><label class="switch"><input type="checkbox" data-act="snowToggle" ${snowOn() ? 'checked' : ''} aria-label="Snowfall"><span></span></label></div></div>
     ${isAdminU() ? `<div class="section-title">Main Admin</div><div class="menu">
       <button class="li" data-act="appIconMenu"><img class="app-img set-ic" src="${appIconSrc()}" alt=""><span class="lbl">App Icon<div class="sub">Shown on the sign-in screen, sidebar and browser tab</div></span><span class="chev">${ic('chevR', 's')}</span></button>
       <button class="li" data-act="sessionMenu"><span class="ico" style="background:var(--indigo)">${ic('clock')}</span><span class="lbl">Sign Everyone Out After<div class="sub">People sign in again and get the newest version</div></span><span class="val"><span>${esc(sessionLabel((S.data.app || {}).sessionHours || 0))}</span></span><span class="chev">${ic('chevR', 's')}</span></button>
@@ -5221,6 +5222,7 @@ const ACT = {
   async signOutEveryone() { if (!await confirmBox({ title: 'Sign out everyone?', msg: 'Every other phone and computer will go back to the sign-in screen. You stay signed in here.', ok: 'Sign Out All', danger: true })) return;
     try { const r = await run('signOutEveryone', {}); toast(r.signedOut + (r.signedOut === 1 ? ' device' : ' devices') + ' signed out'); await sync({ force: true }); } catch (e) { } },
   setAccent(el) { store.set(accentKey(), el.dataset.c || ''); applyAccent(); Motion.haptic && Motion.haptic(); render({ soft: true }); },
+  snowToggle(el) { store.set('orbit_snow', el.checked); if (window.Snow) window.Snow.sync(); },
   theme(el) { const r = el.getBoundingClientRect(); themeSwitch(() => { store.set('orbit_theme', el.dataset.t); applyTheme(); render(); }, r.left + r.width / 2, r.top + r.height / 2); },
   async refresh() { toast('Refreshing…', false, true); await Outbox.flush(); await sync({ force: true }); fetchPhotos(); toast('Up to date'); },
   async resetDemo() { if (!await confirmBox({ title: 'Reset demo data?', msg: 'All demo projects and changes on this device go back to the starting example.', ok: 'Reset', danger: true })) return; LocalDB.reset(); store.del('orbit_photos'); for (const k in PH) delete PH[k]; signedOut('Demo data reset. Sign in again.'); },
@@ -6573,6 +6575,152 @@ setInterval(() => { if (S.data && Session.token) store.set('orbit_cache', S.data
 addEventListener('pagehide', () => { if (S.data && Session.token) store.set('orbit_cache', S.data); });
 
 </script>
-<script>if('serviceWorker' in navigator && location.protocol==='https:'){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
+<script>if('serviceWorker' in navigator && location.protocol==='https:'){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}
+/* ---------------- snowfall ----------------
+   Flakes are drawn on a canvas behind the app, so tasks and projects always sit on top of them.
+   A second canvas in front holds only the small piles on a few buttons and bars. Neither one takes taps. */
+function snowOn() { return store.get('orbit_snow', !matchMedia('(prefers-reduced-motion: reduce)').matches); }
+window.Snow = (() => {
+  const STEP = 3;
+  // where snow may settle: phones get the tab bar, profile picture and search button only
+  const PHONE = ['.tabbar', '.navbar .me-av', '.navbar [data-v="search"]'];
+  const DESK = ['.sidebar .me-btn .av', '.navbar .search.desk-only', '.navbar .btn.primary'];
+  const piles = {}, pt = { x: -999, y: -999, vx: 0, vy: 0, t: 0 };
+  let back, front, b, f, w = 0, h = 0, flakes = [], balls = [], caps = [], frame = null, last = 0;
+  const rnd = (a, z) => a + Math.random() * (z - a);
+  const phone = () => innerWidth < 1024;
+  function canvas(z) {
+    const c = document.createElement('canvas'); c.setAttribute('aria-hidden', 'true'); c.className = 'snow';
+    c.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;z-index:' + z;
+    return c;
+  }
+  function newFlake(anywhere) {
+    const size = Math.random() < .9 ? rnd(.8, 1.7) : rnd(1.8, 2.6);
+    return { x: rnd(0, w), y: anywhere ? rnd(0, h) : -5, r: size, v: 12 + size * 14, vx: 0, vy: 0, p: rnd(0, 6.28), f: rnd(.4, 1.1), a: rnd(.4, .9) };
+  }
+  function resize() {
+    const r = Math.min(devicePixelRatio || 1, 2);
+    w = innerWidth; h = innerHeight;
+    [back, front].forEach(c => { c.width = w * r; c.height = h * r; c.style.width = w + 'px'; c.style.height = h + 'px'; c.getContext('2d').setTransform(r, 0, 0, r, 0, 0); });
+    const n = phone() ? 70 : 130;
+    flakes = flakes.filter(x => x.x <= w).slice(0, n);
+    while (flakes.length < n) flakes.push(newFlake(true));
+  }
+  /* The targets are redrawn whenever the screen changes, so they are looked up each frame and the piles kept by name.
+     A pile only shows while its target is actually visible: not under a sheet, menu or task panel. */
+  function findCaps() {
+    caps = [];
+    (phone() ? PHONE : DESK).forEach(sel => {
+      const el = document.querySelector(sel); if (!el) return;
+      const r = el.getBoundingClientRect(); if (r.width < 8 || r.bottom < 0 || r.top > h) return;
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (!hit || !el.contains(hit)) return;
+      const rad = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.height / 2, r.width / 2);
+      const x0 = r.left + rad * .3, x1 = r.right - rad * .3, n = Math.floor((x1 - x0) / STEP) + 1, max = Math.min(11, r.height * .22);
+      if (!piles[sel] || piles[sel].length !== n) piles[sel] = Array.from({ length: n }, (_, i) => max * .65 * Math.min(1, Math.min(i, n - 1 - i) / 3));
+      caps.push({ r, rad, x0, x1, max, s: piles[sel] });
+    });
+  }
+  // how far the rounded corner of a target drops below its top edge at x
+  function drop(c, x) {
+    const d = Math.min(x - c.r.left, c.r.right - x);
+    return d >= c.rad ? 0 : c.rad - Math.sqrt(Math.max(0, c.rad * c.rad - (c.rad - d) * (c.rad - d)));
+  }
+  function column(x) {
+    for (const c of caps) {
+      const i = Math.round((x - c.x0) / STEP);
+      if (x >= c.x0 && x <= c.x1 && i >= 0 && i < c.s.length) return { c, s: c.s, i, top: c.r.top + drop(c, x) };
+    }
+    return null;
+  }
+  function scoop(col, radius) {
+    let got = 0; const n = Math.ceil(radius / STEP);
+    for (let j = -n; j <= n; j++) {
+      const i = col.i + j; if (i < 0 || i >= col.s.length) continue;
+      const take = col.s[i] * (1 - Math.abs(j) / (n + 1)); col.s[i] -= take; got += take;
+    }
+    return got;
+  }
+  function move(e) {
+    const dt = Math.max((e.timeStamp - pt.t) / 1000, .016);
+    pt.vx = pt.x === -999 ? 0 : (e.clientX - pt.x) / dt; pt.vy = pt.x === -999 ? 0 : (e.clientY - pt.y) / dt;
+    pt.x = e.clientX; pt.y = e.clientY; pt.t = e.timeStamp;
+    const col = frame ? column(pt.x) : null;
+    if (col && pt.y > col.top - col.c.max - 8 && pt.y < col.top + 6) {   // brushing the pile rolls a snowball
+      const got = scoop(col, 12), push = Math.max(-260, Math.min(260, pt.vx * .6));
+      if (got > 3 && balls.length < 30) balls.push({ x: pt.x, y: col.top - col.s[col.i] - 3, r: Math.min(2 + got / 12, 6), vx: push || rnd(-30, 30), vy: -rnd(10, 60) });
+    }
+  }
+  function update(t, dt) {
+    const speed = Math.min(Math.hypot(pt.vx, pt.vy), 1500);
+    flakes.forEach((q, n) => {
+      const dx = q.x - pt.x, dy = q.y - pt.y, d = Math.hypot(dx, dy);
+      if (d < 100 && d > .1) { const k = (1 - d / 100) * dt; q.vx += (dx / d) * (140 + speed * .5) * k * 3 + pt.vx * k * 2; q.vy += (dy / d) * (140 + speed * .5) * k * 3 + pt.vy * k * 2; }
+      const damp = Math.exp(-2.2 * dt); q.vx *= damp; q.vy *= damp;
+      q.x += (q.vx + Math.sin(t / 1000 * q.f + q.p) * 10 + 3) * dt;
+      const before = q.y; q.y += (q.v + q.vy) * dt;
+      const col = column(q.x);
+      if (col) {
+        const surface = col.top - col.s[col.i];
+        if (before <= surface && q.y >= surface) { col.s[col.i] = Math.min(col.c.max, col.s[col.i] + q.r * .9); flakes[n] = newFlake(false); return; }
+      }
+      if (q.y > h + 5 || q.y < -30) flakes[n] = newFlake(false);
+      if (q.x < -5) q.x = w + 5; else if (q.x > w + 5) q.x = -5;
+    });
+    pt.vx *= Math.exp(-8 * dt); pt.vy *= Math.exp(-8 * dt);
+    balls = balls.filter(o => {
+      o.vy += 600 * dt; o.x += o.vx * dt; o.y += o.vy * dt;
+      const col = column(o.x);
+      if (col && o.y + o.r > col.top - col.s[col.i] && o.y < col.top) {
+        o.y = col.top - col.s[col.i] - o.r; o.vy = 0; o.vx *= Math.exp(-1.5 * dt);
+        if (Math.abs(o.vx) < 20) { col.s[col.i] = Math.min(col.c.max, col.s[col.i] + o.r / 2); return false; }
+      }
+      return o.y < h + 20;
+    });
+    caps.forEach(c => {   // the pile smooths itself and slowly fills back in
+      const s = c.s;
+      for (let i = 1; i < s.length - 1; i++) {
+        s[i] += ((s[i - 1] + s[i + 1]) / 2 - s[i]) * Math.min(1, dt * .8);
+        if (s[i] < c.max * .7) s[i] += dt * .25 * Math.min(1, Math.min(i, s.length - 1 - i) / 3);
+      }
+    });
+  }
+  function paint() {
+    const dark = isDark(), snow = dark ? '235,238,242' : '146,176,210';
+    const dot = (x, o, r, a) => { x.fillStyle = 'rgba(' + snow + ',' + a + ')'; x.beginPath(); x.arc(o.x, o.y, r, 0, 6.2832); x.fill(); };
+    b.clearRect(0, 0, w, h); f.clearRect(0, 0, w, h);
+    flakes.forEach(q => dot(b, q, q.r, q.a));
+    caps.forEach(c => {
+      const x = k => Math.min(c.x1, c.x0 + k * STEP), base = k => c.r.top + drop(c, x(k)) + 1.5;
+      f.fillStyle = dark ? '#ebeef2' : '#dce8f6'; f.strokeStyle = dark ? 'transparent' : 'rgba(120,155,195,.55)'; f.lineWidth = 1;
+      f.beginPath(); f.moveTo(x(0), base(0));
+      c.s.forEach((v, k) => f.lineTo(x(k), base(k) - (v > .3 ? v + 1.5 : 0)));
+      for (let k = c.s.length - 1; k >= 0; k--) f.lineTo(x(k), base(k));
+      f.closePath(); f.fill(); f.stroke();
+    });
+    balls.forEach(o => dot(f, o, o.r, 1));
+  }
+  function loop(t) {
+    frame = requestAnimationFrame(loop);
+    if (t - last < 30) return;   // about 30 frames a second is smooth enough and kind to the battery
+    const dt = Math.min((t - last) / 1000, .05); last = t;
+    findCaps(); update(t, dt); paint();
+  }
+  function sync() {
+    const want = snowOn();
+    if (want && !frame) {
+      if (!back) { back = canvas(0); front = canvas(46); b = back.getContext('2d'); f = front.getContext('2d'); }
+      document.body.insertBefore(back, document.getElementById('app')); document.body.appendChild(front);
+      resize(); last = performance.now(); frame = requestAnimationFrame(loop);
+    } else if (!want && frame) {
+      cancelAnimationFrame(frame); frame = null; balls = []; back.remove(); front.remove();
+    }
+  }
+  addEventListener('resize', () => { if (frame) resize(); });
+  document.addEventListener('pointermove', move, { passive: true });
+  sync();
+  return { sync };
+})();
+</script>
 </body>
 </html>
