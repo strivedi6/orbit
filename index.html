@@ -2798,11 +2798,11 @@ const SBC = store.get('orbit_sbc', {});
 const ACC = store.get('orbit_acc', {});
 function accOpen(g, k, fallback) { const v = g in ACC ? ACC[g] : fallback; return Array.isArray(v) ? v.includes(k) : v === k; }
 /* Project filters, kept per project. */
-const PF = () => S.pfs[S.projectId] || (S.pfs[S.projectId] = { state: '', mine: false, due: '', who: [], prio: [] });
+const PF = () => S.pfs[S.projectId] || (S.pfs[S.projectId] = { state: 'open', mine: false, due: '', who: [], prio: [] });
 function weekRange(off) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 7 * off);
   const f = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
   const e = new Date(d); e.setDate(e.getDate() + 6); return [f(d), f(e)]; }
-function pfCount() { const f = PF(); return (f.state ? 1 : 0) + (f.mine ? 1 : 0) + (f.due ? 1 : 0) + f.who.length + f.prio.length; }
+function pfCount() { const f = PF(); return (f.state === 'done' ? 1 : 0) + (f.mine ? 1 : 0) + (f.due ? 1 : 0) + f.who.length + f.prio.length; }
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 function repeatLabel(r, on) {
@@ -3797,7 +3797,7 @@ function projectHtml() {
 function allOpen(p) { const g = ACC['st:' + p.id]; return Array.isArray(g) && g.length >= stageList(p).length; }
 
 function filtered(list) {
-  const f = PF(); if (!pfCount()) return list;
+  const f = PF(); if (!pfCount() && !f.state) return list;
   const wk = f.due ? weekRange(f.due === 'next' ? 1 : 0) : null;
   return list.filter(t => (!f.state || (f.state === 'done') === isDone(t)) && (!f.mine || (t.assignees || []).includes(me().id))
     && (!wk || (t.due && t.due >= wk[0] && t.due <= wk[1])) && (!f.who.length || f.who.some(id => id === '_none' ? !(t.assignees || []).length : (t.assignees || []).includes(id)))
@@ -5541,7 +5541,7 @@ function filterPop(anchor) {
   const people = projPeople(p);
   const draw = () => {
     const f = PF(), chip = (on, act, val, inner) => `<button class="fchip ${on ? 'on' : ''}" data-f="${act}" data-v="${esc(val)}">${inner}</button>`;
-    $('.fpop', root).innerHTML = `<div class="fp-h"><b>Filters</b><button class="link" data-f="clear" ${pfCount() ? '' : 'disabled'}>Clear</button></div>
+    $('.fpop', root).innerHTML = `<div class="fp-h"><b>Filters</b><button class="link" data-f="clear" ${pfCount() || PF().state !== 'open' ? '' : 'disabled'}>Clear</button></div>
       <div class="fp-s">Quick filters</div><div class="fp-c">
         ${chip(f.state === 'open', 'state', 'open', ic('check', 's') + 'Incomplete tasks')}${chip(f.state === 'done', 'state', 'done', ic('done', 's') + 'Completed tasks')}
         ${chip(f.mine, 'mine', '1', ic('person', 's') + 'Just my tasks')}${chip(f.due === 'this', 'due', 'this', ic('cal', 's') + 'Due this week')}${chip(f.due === 'next', 'due', 'next', ic('cal', 's') + 'Due next week')}</div>
